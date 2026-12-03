@@ -129,6 +129,11 @@ h1,
 .resultbox .n,
 #fixSelected,
 .signin h2 { color: #000; }
+    /* Result card: white background, black text, colored border only */
+    .resultbox.ok, .resultbox.out, .resultbox.warn, .resultbox.bad { background: transparent !important; }
+    .resultbox.ok, .resultbox.out, .resultbox.warn, .resultbox.bad,
+    .resultbox.ok *, .resultbox.out *, .resultbox.warn *, .resultbox.bad * { color: #000 !important; }
+    .resultbox .ev { opacity: 1; }
   </style>
 </head>
 <body>
