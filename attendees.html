@@ -24,7 +24,6 @@
     #msg { color: var(--muted); margin-top: 10px; }
     #msg.err { color: #b00020; }
     details { background: #fff; border: 1px solid var(--line); border-radius: 14px; margin-bottom: 12px; overflow: hidden; }
-    details.officers { border: 2px solid var(--wine); }
     summary { cursor: pointer; padding: 14px 16px; font-weight: 800; font-size: 16px; display: flex; justify-content: space-between; gap: 10px; }
     summary .count { font-weight: 700; color: var(--muted); }
     .tablewrap { overflow-x: auto; }
@@ -32,7 +31,6 @@
     th, td { text-align: left; padding: 9px 14px; border-top: 1px solid var(--line); vertical-align: top; }
     th { background: #f7f7f7; font-size: 12px; text-transform: uppercase; color: #514b4e; }
     td.num, th.num { width: 44px; color: var(--muted); }
-    .tag { display: inline-block; font-size: 11px; font-weight: 700; border: 1px solid var(--wine); border-radius: 99px; padding: 1px 8px; margin-top: 3px; }
     .pos { display: block; font-size: 12px; color: var(--muted); }
     .footer { text-align: center; color: #95868a; font-size: 11px; padding: 20px 10px; }
   </style>
@@ -173,18 +171,10 @@
 
         const nameCell = add(r.name);
         if (r.officer && r.position) {
-          if (isOfficerGroup) {
-            const pos = document.createElement('span');
-            pos.className = 'pos';
-            pos.textContent = r.position;
-            nameCell.appendChild(pos);
-          } else {
-            nameCell.appendChild(document.createElement('br'));
-            const tag = document.createElement('span');
-            tag.className = 'tag';
-            tag.textContent = 'Officer: ' + r.position;
-            nameCell.appendChild(tag);
-          }
+          const pos = document.createElement('span');
+          pos.className = 'pos';
+          pos.textContent = r.position;
+          nameCell.appendChild(pos);
         }
         if (isOfficerGroup) add(r.block);
         add(r.timeIn || '--');
