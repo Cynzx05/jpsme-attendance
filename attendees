@@ -1,0 +1,222 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>JPSME Attendees</title>
+  <style>
+    :root { --deep: #4e101d; --maroon: #701b2b; --wine: #8b2639; --ink: #242124; --muted: #706b6d; --line: #dedbdd; }
+    * { box-sizing: border-box; }
+    body { margin: 0; background: #f3f3f3; color: var(--ink); font: 15px/1.45 Inter, "Segoe UI", Arial, sans-serif; }
+    button, select { font: inherit; }
+    .topbar { background: var(--deep); color: #fff; padding: 16px 22px; display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+    .topbar b { letter-spacing: .02em; font-size: 16px; }
+    .topbar small { display: block; font-weight: 400; opacity: .8; font-size: 12px; }
+    .back { color: #fff; text-decoration: none; border: 1px solid #ffffff77; border-radius: 9px; padding: 8px 14px; font-weight: 700; white-space: nowrap; }
+    .shell { max-width: 900px; margin: 26px auto; padding: 0 16px; }
+    h1 { font-size: clamp(22px, 4vw, 30px); margin: 0 0 14px; color: #000; }
+    .card { background: #fff; border: 1px solid var(--line); border-radius: 16px; padding: 18px; box-shadow: 0 5px 20px #4e101d0a; margin-bottom: 16px; }
+    label.lbl { display: block; font-size: 12px; font-weight: 750; color: #514b4e; margin-bottom: 7px; text-transform: uppercase; }
+    .evrow { display: flex; gap: 8px; }
+    select { flex: 1; min-width: 0; padding: 12px 13px; border: 1px solid #cbc8ca; border-radius: 10px; background: #fff; font-size: 16px; }
+    .btn { border: 1px solid var(--line); background: #fff; border-radius: 9px; padding: 11px 16px; font-weight: 750; cursor: pointer; color: #000; }
+    #summary { margin: 14px 0 0; font-weight: 700; }
+    #msg { color: var(--muted); margin-top: 10px; }
+    #msg.err { color: #b00020; }
+    details { background: #fff; border: 1px solid var(--line); border-radius: 14px; margin-bottom: 12px; overflow: hidden; }
+    details.officers { border: 2px solid var(--wine); }
+    summary { cursor: pointer; padding: 14px 16px; font-weight: 800; font-size: 16px; display: flex; justify-content: space-between; gap: 10px; }
+    summary .count { font-weight: 700; color: var(--muted); }
+    .tablewrap { overflow-x: auto; }
+    table { width: 100%; border-collapse: collapse; font-size: 14px; }
+    th, td { text-align: left; padding: 9px 14px; border-top: 1px solid var(--line); vertical-align: top; }
+    th { background: #f7f7f7; font-size: 12px; text-transform: uppercase; color: #514b4e; }
+    td.num, th.num { width: 44px; color: var(--muted); }
+    .tag { display: inline-block; font-size: 11px; font-weight: 700; border: 1px solid var(--wine); border-radius: 99px; padding: 1px 8px; margin-top: 3px; }
+    .pos { display: block; font-size: 12px; color: var(--muted); }
+    .footer { text-align: center; color: #95868a; font-size: 11px; padding: 20px 10px; }
+  </style>
+</head>
+<body>
+  <header class="topbar">
+    <div><b>JPSME QR ATTENDANCE</b><small>Event attendees</small></div>
+    <a class="back" href="index.html">&larr; Back to scanner</a>
+  </header>
+
+  <main class="shell">
+    <h1>Event Attendees</h1>
+
+    <section class="card">
+      <label class="lbl" for="event">Select event</label>
+      <div class="evrow">
+        <select id="event"><option value="">Loading events...</option></select>
+        <button class="btn" id="refresh">Refresh</button>
+      </div>
+      <div id="summary"></div>
+      <div id="msg"></div>
+    </section>
+
+    <div id="groups"></div>
+  </main>
+
+  <div class="footer">JPSME &ndash; UCN &middot; QR Attendance System</div>
+
+  <script>
+    // Same value as in index.html
+    const API_URL = 'https://script.google.com/macros/s/AKfycbwyudP0jRC3PE5uG7UC7gZ79wnSOnIiENxyrGBmoADG5AbB4rV8ZDGZFcz9JoA-AARI/exec';
+
+    const $ = function (id) { return document.getElementById(id); };
+    let idToken = null;
+    let loadCounter = 0;
+
+    // Use the sign-in made on the homepage (same browser tab)
+    try {
+      const saved = JSON.parse(sessionStorage.getItem('jpsme_token') || 'null');
+      if (saved && saved.exp * 1000 > Date.now() + 60000) idToken = saved.token;
+    } catch (e) { /* ignore */ }
+    if (!idToken) location.replace('index.html');
+
+    async function api(payload) {
+      payload.token = idToken;
+      const res = await fetch(API_URL, { method: 'POST', body: JSON.stringify(payload) });
+      return res.json();
+    }
+
+    function backToSignIn() {
+      try { sessionStorage.removeItem('jpsme_token'); } catch (e) { /* ignore */ }
+      location.replace('index.html');
+    }
+
+    function setMsg(text, isError) {
+      $('msg').textContent = text || '';
+      $('msg').className = isError ? 'err' : '';
+    }
+
+    async function loadEvents() {
+      try {
+        const data = await api({ action: 'init' });
+        if (data.authError) { backToSignIn(); return; }
+        if (!data.ok) { setMsg(data.message, true); return; }
+
+        const select = $('event');
+        const keep = select.value || decodeURIComponent(location.hash.slice(1));
+        select.innerHTML = '';
+        const first = document.createElement('option');
+        first.value = '';
+        first.textContent = data.events.length ? '- Select an event -' : '- No events found -';
+        select.appendChild(first);
+        data.events.forEach(function (ev) {
+          const o = document.createElement('option');
+          o.value = ev.name;
+          o.textContent = ev.title;
+          select.appendChild(o);
+        });
+        select.value = data.events.some(function (ev) { return ev.name === keep; }) ? keep : '';
+        if (select.value) loadAttendees();
+      } catch (e) {
+        setMsg('Could not reach the server. Check your connection.', true);
+      }
+    }
+
+    async function loadAttendees() {
+      const eventName = $('event').value;
+      $('groups').innerHTML = '';
+      $('summary').textContent = '';
+      if (!eventName) { setMsg(''); return; }
+
+      const mine = ++loadCounter;
+      setMsg('Loading attendees...');
+      try {
+        const data = await api({ action: 'attendees', event: eventName });
+        if (mine !== loadCounter) return;               // a newer request has started
+        if (data.authError) { backToSignIn(); return; }
+        if (!data.ok) { setMsg(data.message, true); return; }
+        setMsg('');
+        render(data);
+      } catch (e) {
+        setMsg('Could not load the attendees. Check your connection.', true);
+      }
+    }
+
+    function makeGroup(title, rows, isOfficerGroup) {
+      const d = document.createElement('details');
+      d.open = true;
+      if (isOfficerGroup) d.className = 'officers';
+
+      const s = document.createElement('summary');
+      const t = document.createElement('span');
+      t.textContent = title;
+      const c = document.createElement('span');
+      c.className = 'count';
+      c.textContent = rows.length + (rows.length === 1 ? ' attendee' : ' attendees');
+      s.appendChild(t);
+      s.appendChild(c);
+      d.appendChild(s);
+
+      const wrap = document.createElement('div');
+      wrap.className = 'tablewrap';
+      const table = document.createElement('table');
+      table.innerHTML = '<thead><tr><th class="num">#</th><th>Name</th>' +
+        (isOfficerGroup ? '<th>Block</th>' : '') + '<th>Time in</th><th>Time out</th></tr></thead>';
+      const body = document.createElement('tbody');
+
+      rows.forEach(function (r, i) {
+        const tr = document.createElement('tr');
+        const add = function (text, cls) {
+          const td = document.createElement('td');
+          if (cls) td.className = cls;
+          td.textContent = text;
+          tr.appendChild(td);
+          return td;
+        };
+        add(String(i + 1), 'num');
+
+        const nameCell = add(r.name);
+        if (r.officer && r.position) {
+          if (isOfficerGroup) {
+            const pos = document.createElement('span');
+            pos.className = 'pos';
+            pos.textContent = r.position;
+            nameCell.appendChild(pos);
+          } else {
+            nameCell.appendChild(document.createElement('br'));
+            const tag = document.createElement('span');
+            tag.className = 'tag';
+            tag.textContent = 'Officer: ' + r.position;
+            nameCell.appendChild(tag);
+          }
+        }
+        if (isOfficerGroup) add(r.block);
+        add(r.timeIn || '--');
+        add(r.timeOut || '--');
+        body.appendChild(tr);
+      });
+
+      table.appendChild(body);
+      wrap.appendChild(table);
+      d.appendChild(wrap);
+      return d;
+    }
+
+    function render(data) {
+      const groups = $('groups');
+      groups.innerHTML = '';
+      $('summary').textContent = data.total + ' attendee(s) in total, ' +
+        data.officers.length + ' of them officer(s).';
+
+      if (data.total === 0) { setMsg('Nobody has timed in for this event yet.'); return; }
+
+      if (data.officers.length > 0) groups.appendChild(makeGroup('OFFICERS', data.officers, true));
+      data.blocks.forEach(function (g) { groups.appendChild(makeGroup(g.block, g.rows, false)); });
+    }
+
+    $('event').onchange = function () {
+      history.replaceState(null, '', location.pathname + ($('event').value ? '#' + encodeURIComponent($('event').value) : ''));
+      loadAttendees();
+    };
+    $('refresh').onclick = function () { loadEvents(); };
+
+    loadEvents();
+  </script>
+</body>
+</html>
