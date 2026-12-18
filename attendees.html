@@ -91,7 +91,7 @@
         </div>
         <button class="btn" id="clearStart" type="button">Clear</button>
         <label class="check"><input type="checkbox" id="showElapsed"> Show elapsed time</label>
-        <div class="note">Late is counted from the start time. Arriving within the grace period counts as on time. Elapsed is the time between time in and time out. Settings are remembered for each event on this device.</div>
+        <div class="note">Late is counted after the grace period ends. Arriving within the grace period counts as on time. Elapsed is the time between time in and time out. Settings are remembered for each event on this device.</div>
       </div>
 
       <div id="summary"></div>
@@ -182,13 +182,15 @@
     }
 
     // Text and color class for the Late / Early column
+    // Text and color class for the Late / Early column
     function lateInfo(r) {
       const start = startMinutes();
       if (!r.present || start === null) return { text: '--', cls: '' };
       const t = toMinutes(r.timeIn);
       if (t === null) return { text: '--', cls: '' };
       const diff = t - start;
-      if (diff > graceMinutes()) return { text: 'Late ' + describe(diff), cls: 'late' };
+      const grace = graceMinutes();
+      if (diff > grace) return { text: 'Late ' + describe(diff - grace), cls: 'late' };   // counted after the grace period
       if (diff > 0) return { text: 'On time (grace)', cls: 'ontime' };
       if (diff < 0) return { text: 'Early ' + describe(-diff), cls: 'early' };
       return { text: 'On time', cls: 'ontime' };
