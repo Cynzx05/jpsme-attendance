@@ -274,13 +274,6 @@ h1,
 
 
 
-    // Open the attendees page (it opens with the current event already selected)
-$('viewList').onclick = function (e) {
-  e.preventDefault();
-  location.href = 'attendees.html' + (selectedEvent ? '#' + encodeURIComponent(selectedEvent) : '');
-};
-
-
     
     // ---------- SETTINGS ----------
     // These two values must belong to the same Google account / Apps Script project as Code.gs
@@ -823,6 +816,15 @@ $('viewList').onclick = function (e) {
         api({ action: 'init' }, true).catch(function () { /* ignore */ });
       }
     }, 4 * 60 * 1000);
+    // ---------- VIEW ATTENDEES BUTTON ----------
+(function () {
+  const link = document.getElementById('viewList');
+  if (!link) return;   // does nothing if the button is not in the page
+  link.onclick = function (e) {
+    e.preventDefault();
+    location.href = 'attendees.html' + (selectedEvent ? '#' + encodeURIComponent(selectedEvent) : '');
+  };
+})();
   </script>
 </body>
 </html>
