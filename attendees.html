@@ -9,6 +9,7 @@
     * { box-sizing: border-box; }
     body { margin: 0; background: #f3f3f3; color: var(--ink); font: 15px/1.45 Inter, "Segoe UI", Arial, sans-serif; }
     button, select, input { font: inherit; }
+    .hidden { display: none !important; }
     .topbar { background: var(--deep); color: #fff; padding: 16px 22px; display: flex; align-items: center; justify-content: space-between; gap: 12px; }
     .topbar b { letter-spacing: .02em; font-size: 16px; }
     .topbar small { display: block; font-weight: 400; opacity: .8; font-size: 12px; }
@@ -20,8 +21,9 @@
     .evrow { display: flex; gap: 8px; }
     .evrow select { flex: 1; min-width: 0; padding: 12px 13px; border: 1px solid #cbc8ca; border-radius: 10px; background: #fff; font-size: 16px; }
     .btn { border: 1px solid var(--line); background: #fff; border-radius: 9px; padding: 11px 16px; font-weight: 750; cursor: pointer; color: #000; }
-    .startrow { margin-top: 16px; display: flex; align-items: flex-end; gap: 8px; flex-wrap: wrap; }
-    .startrow input[type=time] { padding: 10px 12px; border: 1px solid #cbc8ca; border-radius: 10px; background: #fff; font-size: 16px; }
+    .startrow { margin-top: 16px; display: flex; align-items: flex-end; gap: 12px; flex-wrap: wrap; }
+    .startrow input[type=time], .startrow input[type=number], .startrow select { padding: 10px 12px; border: 1px solid #cbc8ca; border-radius: 10px; background: #fff; font-size: 16px; }
+    .startrow .check { padding-bottom: 10px; font-weight: 700; cursor: pointer; }
     .startrow .note { font-size: 12px; color: var(--muted); flex-basis: 100%; }
     #summary { margin: 14px 0 0; font-weight: 700; }
     #msg { color: var(--muted); margin-top: 10px; }
@@ -72,8 +74,24 @@
           <label class="lbl" for="start">Event start time</label>
           <input type="time" id="start">
         </div>
+        <div>
+          <label class="lbl" for="grace">Grace period</label>
+          <select id="grace">
+            <option value="0">None</option>
+            <option value="5">5 minutes</option>
+            <option value="10">10 minutes</option>
+            <option value="15">15 minutes</option>
+            <option value="30">30 minutes</option>
+            <option value="custom">Custom...</option>
+          </select>
+        </div>
+        <div id="customWrap" class="hidden">
+          <label class="lbl" for="customGrace">Custom minutes</label>
+          <input type="number" id="customGrace" min="0" max="600" step="1" style="width:110px" placeholder="e.g. 20">
+        </div>
         <button class="btn" id="clearStart" type="button">Clear</button>
-        <div class="note">Set the start time to see who came late or early. It is remembered for each event on this device.</div>
+        <label class="check"><input type="checkbox" id="showElapsed"> Show elapsed time</label>
+        <div class="note">Late is counted from the start time. Arriving within the grace period counts as on time. Elapsed is the time between time in and time out. Settings are remembered for each event on this device.</div>
       </div>
 
       <div id="summary"></div>
@@ -144,6 +162,16 @@
       return parts.join(' ');
     }
 
+    // How long the grace period is, in minutes
+    function graceMinutes() {
+      const v = $('grace').value;
+      if (v === 'custom') {
+        const n = parseInt($('customGrace').value, 10);
+        return isNaN(n) || n < 0 ? 0 : n;
+      }
+      return parseInt(v, 10) || 0;
+    }
+
     // Text and color class for the Late / Early column
     function lateInfo(r) {
       const start = startMinutes();
@@ -151,9 +179,37 @@
       const t = toMinutes(r.timeIn);
       if (t === null) return { text: '--', cls: '' };
       const diff = t - start;
-      if (diff > 0) return { text: 'Late ' + describe(diff), cls: 'late' };
+      if (diff > graceMinutes()) return { text: 'Late ' + describe(diff), cls: 'late' };
+      if (diff > 0) return { text: 'On time (grace)', cls: 'ontime' };
       if (diff < 0) return { text: 'Early ' + describe(-diff), cls: 'early' };
       return { text: 'On time', cls: 'ontime' };
+    }
+
+    // Time between time in and time out
+    function elapsedText(r) {
+      if (!r.present) return '--';
+      const a = toMinutes(r.timeIn);
+      if (a === null) return '--';
+      if (!r.timeOut) return 'Still inside';
+      let b = toMinutes(r.timeOut);
+      if (b === null) return '--';
+      if (b < a) b += 24 * 60;          // timed out after midnight
+      return describe(b - a);
+    }
+
+    // ---------- saved settings (per event, on this device) ----------
+    function startKey() { return 'jpsme_start_' + $('event').value; }
+
+    function restoreSettings() {
+      let s = {};
+      try { s = JSON.parse(localStorage.getItem(startKey()) || '{}'); } catch (e) { s = {}; }
+      if (!s || typeof s !== 'object') s = {};
+      $('start').value = s.start || '';
+      $('grace').value = s.grace || '0';
+      if (!$('grace').value) $('grace').value = '0';
+      $('customGrace').value = s.custom || '';
+      $('customWrap').classList.toggle('hidden', $('grace').value !== 'custom');
+      try { $('showElapsed').checked = localStorage.getItem('jpsme_elapsed') === '1'; } catch (e) { /* ignore */ }
     }
 
     // ---------- loading ----------
@@ -183,8 +239,6 @@
       }
     }
 
-    function startKey() { return 'jpsme_start_' + $('event').value; }
-
     async function loadAttendees() {
       const eventName = $('event').value;
       $('groups').innerHTML = '';
@@ -192,8 +246,7 @@
       lastData = null;
       if (!eventName) { setMsg(''); return; }
 
-      // Bring back the start time saved for this event
-      try { $('start').value = localStorage.getItem(startKey()) || ''; } catch (e) { $('start').value = ''; }
+      restoreSettings();
 
       const mine = ++loadCounter;
       setMsg('Loading attendees...');
@@ -293,6 +346,7 @@
       }
 
       function draw() {
+        const showElapsed = $('showElapsed').checked;
         let rows = allRows.filter(function (r) {
           return st.status === 'both' || (st.status === 'present' ? r.present : !r.present);
         });
@@ -308,6 +362,7 @@
         hr.appendChild(headCell('Time in', 'timeIn'));
         hr.appendChild(headCell('Time out', null));
         hr.appendChild(headCell('Late / Early', null));
+        if (showElapsed) hr.appendChild(headCell('Elapsed', null));
         thead.appendChild(hr);
         table.appendChild(thead);
 
@@ -315,7 +370,7 @@
         if (rows.length === 0) {
           const tr = document.createElement('tr');
           const td = document.createElement('td');
-          td.colSpan = 7;
+          td.colSpan = 8;
           td.textContent = 'Nobody to show with this filter.';
           tr.appendChild(td);
           body.appendChild(tr);
@@ -346,6 +401,7 @@
           add(r.present ? (r.timeOut || '--') : '--');
           const late = lateInfo(r);
           add(late.text, late.cls);
+          if (showElapsed) add(elapsedText(r));
           body.appendChild(tr);
         });
 
@@ -370,7 +426,7 @@
         lastData.blocks.forEach(function (g) {
           g.rows.forEach(function (r) {
             const t = r.present ? toMinutes(r.timeIn) : null;
-            if (t !== null && t > start) late++;
+            if (t !== null && t > start + graceMinutes()) late++;
           });
         });
         text += ' ' + late + ' came late.';
@@ -389,16 +445,25 @@
       data.blocks.forEach(function (g) { groups.appendChild(makeGroup(g.block, g.rows, false)); });
     }
 
-    // Changing the start time updates every list right away (the lists stay open)
+    // Changing the start time, grace period or elapsed option updates every list right away
     function startChanged() {
+      $('customWrap').classList.toggle('hidden', $('grace').value !== 'custom');
       try {
-        if ($('event').value) localStorage.setItem(startKey(), $('start').value);
+        if ($('event').value) {
+          localStorage.setItem(startKey(), JSON.stringify({
+            start: $('start').value, grace: $('grace').value, custom: $('customGrace').value
+          }));
+        }
+        localStorage.setItem('jpsme_elapsed', $('showElapsed').checked ? '1' : '0');
       } catch (e) { /* ignore */ }
       updateSummary();
       redraws.forEach(function (f) { f(); });
     }
     $('start').oninput = startChanged;
     $('start').onchange = startChanged;
+    $('grace').onchange = startChanged;
+    $('customGrace').oninput = startChanged;
+    $('showElapsed').onchange = startChanged;
     $('clearStart').onclick = function () { $('start').value = ''; startChanged(); };
 
     $('event').onchange = function () {
