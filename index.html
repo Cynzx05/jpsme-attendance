@@ -241,6 +241,10 @@ h1,
             <div class="stat"><span>Inside</span><b id="sInside">-</b></div>
             <div class="stat"><span>Completed</span><b id="sDone">-</b></div>
           </div>
+
+          <a class="btn secondary" id="viewList" href="attendees.html"
+   style="display:block; text-align:center; text-decoration:none; margin-top:12px;">View attendees list</a>
+          
           <div class="recent-head"><h2>Recent scans</h2></div>
           <div class="recent-empty" id="recentEmpty">No scans yet.</div>
           <ol id="recent"></ol>
@@ -267,6 +271,17 @@ h1,
   <canvas id="canvas" class="hidden"></canvas>
 
   <script>
+
+
+
+    // Open the attendees page (it opens with the current event already selected)
+$('viewList').onclick = function (e) {
+  e.preventDefault();
+  location.href = 'attendees.html' + (selectedEvent ? '#' + encodeURIComponent(selectedEvent) : '');
+};
+
+
+    
     // ---------- SETTINGS ----------
     // These two values must belong to the same Google account / Apps Script project as Code.gs
     const CLIENT_ID = '646402889810-r6dflk4blp6p72tbqh6kme6vs3b230qp.apps.googleusercontent.com';
