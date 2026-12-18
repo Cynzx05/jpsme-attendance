@@ -8,41 +8,47 @@
     :root { --deep: #4e101d; --maroon: #701b2b; --wine: #8b2639; --ink: #242124; --muted: #706b6d; --line: #dedbdd; }
     * { box-sizing: border-box; }
     body { margin: 0; background: #f3f3f3; color: var(--ink); font: 15px/1.45 Inter, "Segoe UI", Arial, sans-serif; }
-    button, select { font: inherit; }
+    button, select, input { font: inherit; }
     .topbar { background: var(--deep); color: #fff; padding: 16px 22px; display: flex; align-items: center; justify-content: space-between; gap: 12px; }
     .topbar b { letter-spacing: .02em; font-size: 16px; }
     .topbar small { display: block; font-weight: 400; opacity: .8; font-size: 12px; }
     .back { color: #fff; text-decoration: none; border: 1px solid #ffffff77; border-radius: 9px; padding: 8px 14px; font-weight: 700; white-space: nowrap; }
-    .shell { max-width: 900px; margin: 26px auto; padding: 0 16px; }
+    .shell { max-width: 1000px; margin: 26px auto; padding: 0 16px; }
     h1 { font-size: clamp(22px, 4vw, 30px); margin: 0 0 14px; color: #000; }
     .card { background: #fff; border: 1px solid var(--line); border-radius: 16px; padding: 18px; box-shadow: 0 5px 20px #4e101d0a; margin-bottom: 16px; }
     label.lbl { display: block; font-size: 12px; font-weight: 750; color: #514b4e; margin-bottom: 7px; text-transform: uppercase; }
     .evrow { display: flex; gap: 8px; }
-    select { flex: 1; min-width: 0; padding: 12px 13px; border: 1px solid #cbc8ca; border-radius: 10px; background: #fff; font-size: 16px; }
+    .evrow select { flex: 1; min-width: 0; padding: 12px 13px; border: 1px solid #cbc8ca; border-radius: 10px; background: #fff; font-size: 16px; }
     .btn { border: 1px solid var(--line); background: #fff; border-radius: 9px; padding: 11px 16px; font-weight: 750; cursor: pointer; color: #000; }
+    .startrow { margin-top: 16px; display: flex; align-items: flex-end; gap: 8px; flex-wrap: wrap; }
+    .startrow input[type=time] { padding: 10px 12px; border: 1px solid #cbc8ca; border-radius: 10px; background: #fff; font-size: 16px; }
+    .startrow .note { font-size: 12px; color: var(--muted); flex-basis: 100%; }
     #summary { margin: 14px 0 0; font-weight: 700; }
     #msg { color: var(--muted); margin-top: 10px; }
     #msg.err { color: #b00020; }
+
     details { background: #fff; border: 1px solid var(--line); border-radius: 14px; margin-bottom: 12px; overflow: hidden; }
     summary { cursor: pointer; padding: 14px 16px; font-weight: 800; font-size: 16px; display: flex; justify-content: space-between; gap: 10px; }
     summary .count { font-weight: 700; color: var(--muted); }
+    .toolbar { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; padding: 9px 16px; border-top: 1px solid var(--line); background: #fcfcfc; font-size: 13px; }
+    .toolbar label { font-weight: 700; }
+    .toolbar select { padding: 6px 10px; border: 1px solid #cbc8ca; border-radius: 8px; background: #fff; font-size: 14px; }
+    .toolbar .hint { color: var(--muted); }
     .tablewrap { overflow-x: auto; }
     table { width: 100%; border-collapse: collapse; font-size: 14px; }
-    th, td { text-align: left; padding: 9px 14px; border-top: 1px solid var(--line); vertical-align: top; }
+    th, td { text-align: left; padding: 9px 14px; border-top: 1px solid var(--line); vertical-align: top; white-space: nowrap; }
+    td:nth-child(2) { white-space: normal; min-width: 180px; }
     th { background: #f7f7f7; font-size: 12px; text-transform: uppercase; color: #514b4e; }
+    th.sortable { cursor: pointer; user-select: none; }
+    th.sortable:hover { color: var(--wine); }
     td.num, th.num { width: 44px; color: var(--muted); }
     .pos { display: block; font-size: 12px; color: var(--muted); }
-    .footer { text-align: center; color: #95868a; font-size: 11px; padding: 20px 10px; }
-
-    summary .right { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; justify-content: flex-end; }
-    .toggle { border: 1px solid var(--line); background: #fff; border-radius: 8px; padding: 5px 10px; font-size: 13px; font-weight: 700; cursor: pointer; color: #000; }
-    .toggle:hover { border-color: var(--wine); }
-    .status { font-weight: 700; font-size: 12px; white-space: nowrap; }
-    .status.here { color: #1b7f3b; }
-    .status.gone { color: #b00020; }
+    td.here { color: #1b7f3b; font-weight: 700; }
+    td.gone { color: #b00020; font-weight: 700; }
+    td.late { color: #b00020; font-weight: 700; }
+    td.early, td.ontime { color: #1b7f3b; font-weight: 700; }
     tr.absentrow td { background: #fafafa; }
-
-  
+    .footer { text-align: center; color: #95868a; font-size: 11px; padding: 20px 10px; }
   </style>
 </head>
 <body>
@@ -60,6 +66,16 @@
         <select id="event"><option value="">Loading events...</option></select>
         <button class="btn" id="refresh">Refresh</button>
       </div>
+
+      <div class="startrow">
+        <div>
+          <label class="lbl" for="start">Event start time</label>
+          <input type="time" id="start">
+        </div>
+        <button class="btn" id="clearStart" type="button">Clear</button>
+        <div class="note">Set the start time to see who came late or early. It is remembered for each event on this device.</div>
+      </div>
+
       <div id="summary"></div>
       <div id="msg"></div>
     </section>
@@ -76,6 +92,9 @@
     const $ = function (id) { return document.getElementById(id); };
     let idToken = null;
     let loadCounter = 0;
+    let lastData = null;
+    const groupState = {};   // each list remembers its own filter and sorting
+    const redraws = [];      // one redraw function per list
 
     // Use the sign-in made on the homepage (same browser tab)
     try {
@@ -100,6 +119,44 @@
       $('msg').className = isError ? 'err' : '';
     }
 
+    // ---------- time helpers ----------
+    // The start time box gives "11:00" (24 hours). Returns minutes since midnight, or null.
+    function startMinutes() {
+      const v = $('start').value;
+      if (!v) return null;
+      const p = v.split(':');
+      return parseInt(p[0], 10) * 60 + parseInt(p[1], 10);
+    }
+
+    // The attendees come as "11:02 AM". Returns minutes since midnight, or null.
+    function toMinutes(text) {
+      const m = String(text || '').match(/^(\d{1,2}):(\d{2})\s*(AM|PM)$/i);
+      if (!m) return null;
+      return ((parseInt(m[1], 10) % 12) + (m[3].toUpperCase() === 'PM' ? 12 : 0)) * 60 + parseInt(m[2], 10);
+    }
+
+    function describe(mins) {
+      const h = Math.floor(mins / 60);
+      const m = mins % 60;
+      const parts = [];
+      if (h) parts.push(h + ' hr');
+      if (m || !h) parts.push(m + ' min');
+      return parts.join(' ');
+    }
+
+    // Text and color class for the Late / Early column
+    function lateInfo(r) {
+      const start = startMinutes();
+      if (!r.present || start === null) return { text: '--', cls: '' };
+      const t = toMinutes(r.timeIn);
+      if (t === null) return { text: '--', cls: '' };
+      const diff = t - start;
+      if (diff > 0) return { text: 'Late ' + describe(diff), cls: 'late' };
+      if (diff < 0) return { text: 'Early ' + describe(-diff), cls: 'early' };
+      return { text: 'On time', cls: 'ontime' };
+    }
+
+    // ---------- loading ----------
     async function loadEvents() {
       try {
         const data = await api({ action: 'init' });
@@ -126,11 +183,17 @@
       }
     }
 
+    function startKey() { return 'jpsme_start_' + $('event').value; }
+
     async function loadAttendees() {
       const eventName = $('event').value;
       $('groups').innerHTML = '';
       $('summary').textContent = '';
+      lastData = null;
       if (!eventName) { setMsg(''); return; }
+
+      // Bring back the start time saved for this event
+      try { $('start').value = localStorage.getItem(startKey()) || ''; } catch (e) { $('start').value = ''; }
 
       const mine = ++loadCounter;
       setMsg('Loading attendees...');
@@ -146,51 +209,114 @@
       }
     }
 
+    // ---------- sorting ----------
+    function sortRows(rows, st) {
+      if (!st.sort) return rows;
+      const dir = st.dir === 'desc' ? -1 : 1;
+      const copy = rows.slice();
+      copy.sort(function (a, b) {
+        if (st.sort === 'timeIn') {
+          const x = a.present ? toMinutes(a.timeIn) : null;
+          const y = b.present ? toMinutes(b.timeIn) : null;
+          if (x === null && y === null) return 0;
+          if (x === null) return 1;          // people without a time always stay at the bottom
+          if (y === null) return -1;
+          return (x - y) * dir;
+        }
+        if (st.sort === 'block') {
+          return a.block.localeCompare(b.block, undefined, { numeric: true, sensitivity: 'base' }) * dir;
+        }
+        return a.name.localeCompare(b.name) * dir;
+      });
+      return copy;
+    }
+
+    // First click: A to Z (or earliest first). Second click: Z to A (or latest first). Third click: back to the normal order.
+    function clickSort(st, key) {
+      if (st.sort !== key) { st.sort = key; st.dir = 'asc'; }
+      else if (st.dir === 'asc') { st.dir = 'desc'; }
+      else { st.sort = ''; st.dir = 'asc'; }
+    }
+
+    // ---------- one list (OFFICERS or a block) ----------
     function makeGroup(title, allRows, isOfficerGroup) {
-      let showAll = false;
-      const presentRows = allRows.filter(function (r) { return r.present; });
+      const st = groupState[title] || (groupState[title] = { status: 'present', sort: '', dir: 'asc' });
+      const presentCount = allRows.filter(function (r) { return r.present; }).length;
 
       const d = document.createElement('details');
       d.open = true;
-      if (isOfficerGroup) d.className = 'officers';
 
       const s = document.createElement('summary');
-      const t = document.createElement('span');
-      t.textContent = title;
-      const right = document.createElement('span');
-      right.className = 'right';
-      const c = document.createElement('span');
-      c.className = 'count';
-      c.textContent = presentRows.length + ' present, ' + (allRows.length - presentRows.length) + ' absent';
-      const toggle = document.createElement('button');
-      toggle.type = 'button';
-      toggle.className = 'toggle';
-      toggle.textContent = 'Show everyone';
-      right.appendChild(c);
-      right.appendChild(toggle);
-      s.appendChild(t);
-      s.appendChild(right);
+      s.innerHTML = '<span></span><span class="count"></span>';
+      s.firstChild.textContent = title;
+      s.lastChild.textContent = presentCount + ' present, ' + (allRows.length - presentCount) + ' absent';
       d.appendChild(s);
+
+      // Filter bar
+      const bar = document.createElement('div');
+      bar.className = 'toolbar';
+      const lab = document.createElement('label');
+      lab.textContent = 'Show:';
+      const sel = document.createElement('select');
+      [['present', 'Present only'], ['absent', 'Absent only'], ['both', 'Present and absent']].forEach(function (o) {
+        const opt = document.createElement('option');
+        opt.value = o[0];
+        opt.textContent = o[1];
+        sel.appendChild(opt);
+      });
+      sel.value = st.status;
+      sel.onchange = function () { st.status = sel.value; draw(); };
+      const hint = document.createElement('span');
+      hint.className = 'hint';
+      hint.textContent = isOfficerGroup
+        ? 'Click Name, Block or Time in to sort.'
+        : 'Click Name or Time in to sort.';
+      bar.appendChild(lab);
+      bar.appendChild(sel);
+      bar.appendChild(hint);
+      d.appendChild(bar);
 
       const wrap = document.createElement('div');
       wrap.className = 'tablewrap';
       d.appendChild(wrap);
 
+      function headCell(label, key, cls) {
+        const h = document.createElement('th');
+        h.className = cls || '';
+        h.textContent = label + (key && st.sort === key ? (st.dir === 'asc' ? ' \u25B2' : ' \u25BC') : '');
+        if (key) {
+          h.className += ' sortable';
+          h.title = 'Click to sort';
+          h.onclick = function () { clickSort(st, key); draw(); };
+        }
+        return h;
+      }
+
       function draw() {
-        const rows = showAll ? allRows : presentRows;
-        wrap.innerHTML = '';
+        let rows = allRows.filter(function (r) {
+          return st.status === 'both' || (st.status === 'present' ? r.present : !r.present);
+        });
+        rows = sortRows(rows, st);
 
         const table = document.createElement('table');
-        table.innerHTML = '<thead><tr><th class="num">#</th><th>Name</th>' +
-          (isOfficerGroup ? '<th>Block</th>' : '') +
-          (showAll ? '<th>Status</th>' : '') + '<th>Time in</th><th>Time out</th></tr></thead>';
-        const body = document.createElement('tbody');
+        const thead = document.createElement('thead');
+        const hr = document.createElement('tr');
+        hr.appendChild(headCell('#', null, 'num'));
+        hr.appendChild(headCell('Name', 'name'));
+        if (isOfficerGroup) hr.appendChild(headCell('Block', 'block'));
+        hr.appendChild(headCell('Status', null));
+        hr.appendChild(headCell('Time in', 'timeIn'));
+        hr.appendChild(headCell('Time out', null));
+        hr.appendChild(headCell('Late / Early', null));
+        thead.appendChild(hr);
+        table.appendChild(thead);
 
+        const body = document.createElement('tbody');
         if (rows.length === 0) {
           const tr = document.createElement('tr');
           const td = document.createElement('td');
-          td.colSpan = 6;
-          td.textContent = 'Nobody from this list has timed in yet.';
+          td.colSpan = 7;
+          td.textContent = 'Nobody to show with this filter.';
           tr.appendChild(td);
           body.appendChild(tr);
         }
@@ -215,39 +341,65 @@
             nameCell.appendChild(pos);
           }
           if (isOfficerGroup) add(r.block);
-          if (showAll) {
-            const st = add(r.present ? 'Present' : 'Absent', 'status ' + (r.present ? 'here' : 'gone'));
-          }
+          add(r.present ? 'Present' : 'Absent', r.present ? 'here' : 'gone');
           add(r.present ? (r.timeIn || '--') : '--');
           add(r.present ? (r.timeOut || '--') : '--');
+          const late = lateInfo(r);
+          add(late.text, late.cls);
           body.appendChild(tr);
         });
 
         table.appendChild(body);
+        wrap.innerHTML = '';
         wrap.appendChild(table);
-        toggle.textContent = showAll ? 'Show attendees only' : 'Show everyone';
       }
 
-      toggle.onclick = function (e) {
-        e.preventDefault();       // do not collapse the group when the button is clicked
-        e.stopPropagation();
-        showAll = !showAll;
-        draw();
-      };
-
+      redraws.push(draw);
       draw();
       return d;
     }
 
+    // ---------- page ----------
+    function updateSummary() {
+      if (!lastData) return;
+      let text = lastData.present + ' present, ' + lastData.absent + ' absent (' +
+                 (lastData.present + lastData.absent) + ' registered students).';
+      const start = startMinutes();
+      if (start !== null) {
+        let late = 0;
+        lastData.blocks.forEach(function (g) {
+          g.rows.forEach(function (r) {
+            const t = r.present ? toMinutes(r.timeIn) : null;
+            if (t !== null && t > start) late++;
+          });
+        });
+        text += ' ' + late + ' came late.';
+      }
+      $('summary').textContent = text;
+    }
+
     function render(data) {
+      lastData = data;
+      redraws.length = 0;
       const groups = $('groups');
       groups.innerHTML = '';
-      $('summary').textContent = data.present + ' present, ' + data.absent + ' absent (' +
-        (data.present + data.absent) + ' registered students).';
+      updateSummary();
 
       if (data.officers.length > 0) groups.appendChild(makeGroup('OFFICERS', data.officers, true));
       data.blocks.forEach(function (g) { groups.appendChild(makeGroup(g.block, g.rows, false)); });
     }
+
+    // Changing the start time updates every list right away (the lists stay open)
+    function startChanged() {
+      try {
+        if ($('event').value) localStorage.setItem(startKey(), $('start').value);
+      } catch (e) { /* ignore */ }
+      updateSummary();
+      redraws.forEach(function (f) { f(); });
+    }
+    $('start').oninput = startChanged;
+    $('start').onchange = startChanged;
+    $('clearStart').onclick = function () { $('start').value = ''; startChanged(); };
 
     $('event').onchange = function () {
       history.replaceState(null, '', location.pathname + ($('event').value ? '#' + encodeURIComponent($('event').value) : ''));
