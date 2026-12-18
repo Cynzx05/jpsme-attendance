@@ -33,6 +33,16 @@
     td.num, th.num { width: 44px; color: var(--muted); }
     .pos { display: block; font-size: 12px; color: var(--muted); }
     .footer { text-align: center; color: #95868a; font-size: 11px; padding: 20px 10px; }
+
+    summary .right { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; justify-content: flex-end; }
+    .toggle { border: 1px solid var(--line); background: #fff; border-radius: 8px; padding: 5px 10px; font-size: 13px; font-weight: 700; cursor: pointer; color: #000; }
+    .toggle:hover { border-color: var(--wine); }
+    .status { font-weight: 700; font-size: 12px; white-space: nowrap; }
+    .status.here { color: #1b7f3b; }
+    .status.gone { color: #b00020; }
+    tr.absentrow td { background: #fafafa; }
+
+  
   </style>
 </head>
 <body>
@@ -136,7 +146,10 @@
       }
     }
 
-    function makeGroup(title, rows, isOfficerGroup) {
+    function makeGroup(title, allRows, isOfficerGroup) {
+      let showAll = false;
+      const presentRows = allRows.filter(function (r) { return r.present; });
+
       const d = document.createElement('details');
       d.open = true;
       if (isOfficerGroup) d.className = 'officers';
@@ -144,57 +157,93 @@
       const s = document.createElement('summary');
       const t = document.createElement('span');
       t.textContent = title;
+      const right = document.createElement('span');
+      right.className = 'right';
       const c = document.createElement('span');
       c.className = 'count';
-      c.textContent = rows.length + (rows.length === 1 ? ' attendee' : ' attendees');
+      c.textContent = presentRows.length + ' present, ' + (allRows.length - presentRows.length) + ' absent';
+      const toggle = document.createElement('button');
+      toggle.type = 'button';
+      toggle.className = 'toggle';
+      toggle.textContent = 'Show everyone';
+      right.appendChild(c);
+      right.appendChild(toggle);
       s.appendChild(t);
-      s.appendChild(c);
+      s.appendChild(right);
       d.appendChild(s);
 
       const wrap = document.createElement('div');
       wrap.className = 'tablewrap';
-      const table = document.createElement('table');
-      table.innerHTML = '<thead><tr><th class="num">#</th><th>Name</th>' +
-        (isOfficerGroup ? '<th>Block</th>' : '') + '<th>Time in</th><th>Time out</th></tr></thead>';
-      const body = document.createElement('tbody');
-
-      rows.forEach(function (r, i) {
-        const tr = document.createElement('tr');
-        const add = function (text, cls) {
-          const td = document.createElement('td');
-          if (cls) td.className = cls;
-          td.textContent = text;
-          tr.appendChild(td);
-          return td;
-        };
-        add(String(i + 1), 'num');
-
-        const nameCell = add(r.name);
-        if (r.officer && r.position) {
-          const pos = document.createElement('span');
-          pos.className = 'pos';
-          pos.textContent = r.position;
-          nameCell.appendChild(pos);
-        }
-        if (isOfficerGroup) add(r.block);
-        add(r.timeIn || '--');
-        add(r.timeOut || '--');
-        body.appendChild(tr);
-      });
-
-      table.appendChild(body);
-      wrap.appendChild(table);
       d.appendChild(wrap);
+
+      function draw() {
+        const rows = showAll ? allRows : presentRows;
+        wrap.innerHTML = '';
+
+        const table = document.createElement('table');
+        table.innerHTML = '<thead><tr><th class="num">#</th><th>Name</th>' +
+          (isOfficerGroup ? '<th>Block</th>' : '') +
+          (showAll ? '<th>Status</th>' : '') + '<th>Time in</th><th>Time out</th></tr></thead>';
+        const body = document.createElement('tbody');
+
+        if (rows.length === 0) {
+          const tr = document.createElement('tr');
+          const td = document.createElement('td');
+          td.colSpan = 6;
+          td.textContent = 'Nobody from this list has timed in yet.';
+          tr.appendChild(td);
+          body.appendChild(tr);
+        }
+
+        rows.forEach(function (r, i) {
+          const tr = document.createElement('tr');
+          if (!r.present) tr.className = 'absentrow';
+          const add = function (text, cls) {
+            const td = document.createElement('td');
+            if (cls) td.className = cls;
+            td.textContent = text;
+            tr.appendChild(td);
+            return td;
+          };
+          add(String(i + 1), 'num');
+
+          const nameCell = add(r.name);
+          if (r.officer && r.position) {
+            const pos = document.createElement('span');
+            pos.className = 'pos';
+            pos.textContent = r.position;
+            nameCell.appendChild(pos);
+          }
+          if (isOfficerGroup) add(r.block);
+          if (showAll) {
+            const st = add(r.present ? 'Present' : 'Absent', 'status ' + (r.present ? 'here' : 'gone'));
+          }
+          add(r.present ? (r.timeIn || '--') : '--');
+          add(r.present ? (r.timeOut || '--') : '--');
+          body.appendChild(tr);
+        });
+
+        table.appendChild(body);
+        wrap.appendChild(table);
+        toggle.textContent = showAll ? 'Show attendees only' : 'Show everyone';
+      }
+
+      toggle.onclick = function (e) {
+        e.preventDefault();       // do not collapse the group when the button is clicked
+        e.stopPropagation();
+        showAll = !showAll;
+        draw();
+      };
+
+      draw();
       return d;
     }
 
     function render(data) {
       const groups = $('groups');
       groups.innerHTML = '';
-      $('summary').textContent = data.total + ' attendee(s) in total, ' +
-        data.officers.length + ' of them officer(s).';
-
-      if (data.total === 0) { setMsg('Nobody has timed in for this event yet.'); return; }
+      $('summary').textContent = data.present + ' present, ' + data.absent + ' absent (' +
+        (data.present + data.absent) + ' registered students).';
 
       if (data.officers.length > 0) groups.appendChild(makeGroup('OFFICERS', data.officers, true));
       data.blocks.forEach(function (g) { groups.appendChild(makeGroup(g.block, g.rows, false)); });
