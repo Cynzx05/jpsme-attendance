@@ -191,7 +191,7 @@
       const diff = t - start;
       const grace = graceMinutes();
       if (diff > grace) return { text: 'Late ' + describe(diff - grace), cls: 'late' };   // counted after the grace period
-      if (diff > 0) return { text: 'On time (grace)', cls: 'ontime' };
+      if (diff > 0) return { text: 'On time', cls: 'ontime' };
       if (diff < 0) return { text: 'Early ' + describe(-diff), cls: 'early' };
       return { text: 'On time', cls: 'ontime' };
     }
