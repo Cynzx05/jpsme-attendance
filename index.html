@@ -287,6 +287,34 @@
             <button class="btn secondary" id="evClear" type="button">Clear</button>
           </div>
           <div id="evMsg" style="font-size:13px; margin-top:8px; color:#706b6d;"></div>
+          <div style="border-top:1px solid var(--line); margin-top:16px; padding-top:14px;">
+            <div class="actions" style="margin-top:0;">
+              <button class="btn secondary hidden" id="closeBtn" type="button">Close event</button>
+              <button class="btn secondary hidden" id="reopenBtn" type="button">Reopen event</button>
+              <button class="btn secondary hidden" id="archiveBtn" type="button">Archive event</button>
+            </div>
+
+            <div id="closePanel" class="hidden" style="margin-top:12px; padding:12px; border:1px solid var(--line); border-radius:10px; font-size:14px;">
+              <div style="font-weight:700; margin-bottom:6px;">Students who are still inside</div>
+              <label style="display:block; margin:6px 0; cursor:pointer;"><input type="radio" name="closeMode" value="NOW" checked> Time them out right now (when I close the event)</label>
+              <label style="display:block; margin:6px 0; cursor:pointer;"><input type="radio" name="closeMode" value="CUSTOM"> Time them out at <input type="time" id="closeTime"></label>
+              <label style="display:block; margin:6px 0; cursor:pointer;"><input type="radio" name="closeMode" value="NONE"> Do not time anyone out</label>
+              <label style="display:block; margin:10px 0 6px; cursor:pointer;"><input type="checkbox" id="closeCopy" checked> Also save an Excel copy in Google Drive</label>
+              <div class="actions">
+                <button class="btn primary" id="closeConfirm" type="button">Close event</button>
+                <button class="btn secondary" id="closeCancel" type="button">Cancel</button>
+              </div>
+            </div>
+
+            <div id="archivedWrap" class="hidden" style="margin-top:14px;">
+              <label class="lbl" for="archivedSelect">Archived events</label>
+              <div class="evrow">
+                <select id="archivedSelect"></select>
+                <button class="btn secondary" id="restoreBtn" type="button">Restore</button>
+              </div>
+            </div>
+            <div id="lifeMsg" style="font-size:13px; margin-top:10px;"></div>
+          </div>
         </section>
         
         <section class="card c-admin hidden" id="admin">
@@ -347,6 +375,7 @@
       COMPLETED:    { cls: 'warn', title: 'ALREADY COMPLETED', buzz: [80, 60, 80], sound: 'warn' },
       UNREGISTERED: { cls: 'bad',  title: 'NOT REGISTERED',    buzz: [400],        sound: 'bad' },
       ERROR:        { cls: 'bad',  title: 'ERROR',             buzz: [400],        sound: 'bad' }
+      CLOSED:       { cls: 'bad',  title: 'EVENT CLOSED',      buzz: [400],        sound: 'bad' },
     };
 
     $('today').textContent = new Intl.DateTimeFormat('en-PH', { dateStyle: 'full', timeZone: 'Asia/Manila' }).format(new Date());
@@ -462,6 +491,7 @@
       $('admin').classList.toggle('hidden', data.officer.role !== 'ADMIN');
       $('adminEvent').classList.toggle('hidden', data.officer.role !== 'ADMIN');
       events = data.events || [];
+      archivedEvents = data.archived || [];
       fillEvents();
       showApp();
       refreshStats();
@@ -471,7 +501,7 @@
 
     function eventTitle() {
       const opt = $('event').selectedOptions[0];
-      return opt && opt.value ? opt.textContent : '';
+      return opt && opt.value ? opt.textContent.replace(/ \(closed\)$/, '') : '';
     }
 
 
@@ -485,7 +515,7 @@
     
     function fillEvents() {
       const select = $('event');
-      const keep = selectedEvent || savedEvent();
+      const keep = selectedEvent || (typeof savedEvent === 'function' ? savedEvent() : '');
       select.innerHTML = '';
       const first = document.createElement('option');
       first.value = '';
@@ -494,15 +524,16 @@
       events.forEach(function (ev) {
         const o = document.createElement('option');
         o.value = ev.name;
-        o.textContent = ev.title;
+        o.textContent = ev.title + (ev.closed ? ' (closed)' : '');
         select.appendChild(o);
       });
       const stillThere = events.some(function (ev) { return ev.name === keep; });
       select.value = stillThere ? keep : '';
       selectedEvent = select.value;
       updateCamButton();
+      updateEventButtons();
     }
-
+    
     $('event').onchange = function () {
       // Changing the event always stops the camera, so a scan can't go to the wrong event
       const wasScanning = scanning;
@@ -520,7 +551,7 @@
     $('refresh').onclick = async function () {
       try {
         const data = await api({ action: 'init' });
-        if (data.ok) { events = data.events || []; fillEvents(); refreshStats(); }
+        if (data.ok) { events = data.events || []; archivedEvents = data.archived || []; fillEvents(); refreshStats(); }
         else if (data.authError) handleAuthProblem(data);
       } catch (e) { showPlain('Could not refresh. Check your connection.'); }
     };
@@ -703,6 +734,7 @@
 
     async function startCamera() {
       if (!selectedEvent) { showPlain('Please select an event first.'); return; }
+      if (isClosed(selectedEvent)) { showPlain('This event is closed. An admin can reopen it in the Admin: events card.'); return; }
       try {
         await setupEngine();
         if (engine === 'none') { showPlain('The QR reading library did not load. Refresh the page.'); return; }
@@ -907,7 +939,7 @@
             sum.recorded++;
           } else if (data.status === 'CORRECTED') {
             sum.corrected++;                              // an earlier scan replaced a later time
-          } else if (data.status === 'UNREGISTERED' || data.status === 'EXPIRED') {
+          } else if (data.status === 'UNREGISTERED' || data.status === 'EXPIRED' || data.status === 'CLOSED') {
             sum.problems.push(data.message);
           } else {
             sum.ignored++;                                // duplicate or already completed: nothing to change
@@ -1217,6 +1249,141 @@
     }
     setInterval(pollEventSettings, 20000);
     document.addEventListener('visibilitychange', function () { if (!document.hidden) pollEventSettings(); });
+
+    // ---------- ADMIN: CLOSE, REOPEN, ARCHIVE ----------
+    let archivedEvents = [];
+
+    function eventInfo(name) {
+      return events.filter(function (e) { return e.name === name; })[0] || null;
+    }
+
+    function isClosed(name) {
+      const e = eventInfo(name);
+      return !!(e && e.closed);
+    }
+
+    function lifeMsg(text, ok) {
+      const m = $('lifeMsg');
+      m.style.color = ok === undefined ? '#706b6d' : (ok ? '#1b7f3b' : '#b00020');
+      m.textContent = text || '';
+    }
+
+    function updateEventButtons() {
+      if ($('adminEvent').classList.contains('hidden')) return;
+      const e = eventInfo(selectedEvent);
+      $('closeBtn').classList.toggle('hidden', !e || e.closed);
+      $('reopenBtn').classList.toggle('hidden', !e || !e.closed);
+      $('archiveBtn').classList.toggle('hidden', !e);
+      if (!e || e.closed) $('closePanel').classList.add('hidden');
+
+      const sel = $('archivedSelect');
+      sel.innerHTML = '';
+      archivedEvents.forEach(function (ev) {
+        const o = document.createElement('option');
+        o.value = ev.name;
+        o.textContent = ev.title;
+        sel.appendChild(o);
+      });
+      $('archivedWrap').classList.toggle('hidden', archivedEvents.length === 0);
+    }
+
+    // Read the event lists again after closing, reopening, archiving or restoring
+    async function reloadEvents() {
+      const data = await api({ action: 'init' }, true);
+      if (data.authError) { handleAuthProblem(data); return false; }
+      if (!data.ok) return false;
+      events = data.events || [];
+      archivedEvents = data.archived || [];
+      fillEvents();
+      return true;
+    }
+
+    $('event').addEventListener('change', function () {
+      $('closePanel').classList.add('hidden');
+      lifeMsg('');
+      updateEventButtons();
+    });
+
+    $('closeBtn').onclick = function () { lifeMsg(''); $('closePanel').classList.remove('hidden'); };
+    $('closeCancel').onclick = function () { $('closePanel').classList.add('hidden'); };
+
+    $('closeConfirm').onclick = async function () {
+      const mode = document.querySelector('input[name="closeMode"]:checked').value;
+      const time = $('closeTime').value;
+      if (mode === 'CUSTOM' && !time) { lifeMsg('Please choose the time for the time outs.', false); return; }
+
+      const what = mode === 'NOW' ? 'Everyone still inside will be timed out right now.'
+                 : mode === 'CUSTOM' ? 'Everyone still inside will be timed out at ' + time + '.'
+                 : 'Nobody will be timed out.';
+      if (!confirm('Close "' + eventTitle() + '"? Nobody can scan for it after this. ' + what)) return;
+
+      $('closeConfirm').disabled = true;
+      lifeMsg('Closing the event... saving the Excel copy can take a few seconds.');
+      try {
+        const data = await api({ action: 'closeEvent', event: selectedEvent, mode: mode, time: time,
+                                 saveCopy: $('closeCopy').checked });
+        if (data.authError) { handleAuthProblem(data); return; }
+        if (!data.ok) { lifeMsg(data.message, false); return; }
+        stopCamera();
+        await reloadEvents();
+        refreshStats();
+        $('closePanel').classList.add('hidden');
+        lifeMsg(data.message, true);
+      } catch (e) {
+        lifeMsg('Network problem. Check the event list to see whether the event was closed.', false);
+      } finally {
+        $('closeConfirm').disabled = false;
+      }
+    };
+
+    $('reopenBtn').onclick = async function () {
+      if (!confirm('Reopen "' + eventTitle() + '"? Scanning will be possible again.')) return;
+      lifeMsg('Working...');
+      try {
+        const data = await api({ action: 'reopenEvent', event: selectedEvent });
+        if (data.authError) { handleAuthProblem(data); return; }
+        if (!data.ok) { lifeMsg(data.message, false); return; }
+        await reloadEvents();
+        lifeMsg(data.message, true);
+      } catch (e) {
+        lifeMsg('Network problem. Please try again.', false);
+      }
+    };
+
+    $('archiveBtn').onclick = async function () {
+      if (!confirm('Archive "' + eventTitle() + '"? It disappears from the scanner list, but its sheet, reports and statistics stay. You can restore it here later.')) return;
+      lifeMsg('Working...');
+      try {
+        const data = await api({ action: 'archiveEvent', event: selectedEvent, archived: true });
+        if (data.authError) { handleAuthProblem(data); return; }
+        if (!data.ok) { lifeMsg(data.message, false); return; }
+        stopCamera();
+        selectedEvent = '';
+        if (typeof rememberEvent === 'function') rememberEvent('');
+        await reloadEvents();
+        setStats(null);
+        loadEventSettings(true);
+        lifeMsg(data.message + ' Choose another event to scan.', true);
+      } catch (e) {
+        lifeMsg('Network problem. Please try again.', false);
+      }
+    };
+
+    $('restoreBtn').onclick = async function () {
+      const name = $('archivedSelect').value;
+      if (!name) return;
+      lifeMsg('Working...');
+      try {
+        const data = await api({ action: 'archiveEvent', event: name, archived: false });
+        if (data.authError) { handleAuthProblem(data); return; }
+        if (!data.ok) { lifeMsg(data.message, false); return; }
+        await reloadEvents();
+        lifeMsg(data.message, true);
+      } catch (e) {
+        lifeMsg('Network problem. Please try again.', false);
+      }
+    };
+
     
   </script>
 </body>
