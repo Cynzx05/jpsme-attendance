@@ -21,8 +21,10 @@
     .evrow { display: flex; gap: 8px; }
     .evrow select { flex: 1; min-width: 0; padding: 12px 13px; border: 1px solid #cbc8ca; border-radius: 10px; background: #fff; font-size: 16px; }
     .btn { border: 1px solid var(--line); background: #fff; border-radius: 9px; padding: 11px 16px; font-weight: 750; cursor: pointer; color: #000; }
+    .btn:disabled { opacity: .45; cursor: not-allowed; }
     .startrow { margin-top: 16px; display: flex; align-items: flex-end; gap: 12px; flex-wrap: wrap; }
     .startrow input[type=time], .startrow input[type=number], .startrow select { padding: 10px 12px; border: 1px solid #cbc8ca; border-radius: 10px; background: #fff; font-size: 16px; }
+    .startrow input:disabled, .startrow select:disabled { background: #f1f1f1; color: #555; }
     .startrow .check { padding-bottom: 10px; font-weight: 700; cursor: pointer; }
     .startrow .note { font-size: 12px; color: var(--muted); flex-basis: 100%; }
     #summary { margin: 14px 0 0; font-weight: 700; }
@@ -45,11 +47,15 @@
     th.sortable:hover { color: var(--wine); }
     td.num, th.num { width: 44px; color: var(--muted); }
     .pos { display: block; font-size: 12px; color: var(--muted); }
+    .reason { display: block; max-width: 220px; white-space: normal; font-weight: 400; font-size: 12px; color: var(--muted); }
     td.here { color: #1b7f3b; font-weight: 700; }
     td.gone { color: #b00020; font-weight: 700; }
+    td.exc { color: #1d4a91; font-weight: 700; }
     td.late { color: #b00020; font-weight: 700; }
     td.early, td.ontime { color: #1b7f3b; font-weight: 700; }
     tr.absentrow td { background: #fafafa; }
+    .mini { border: 1px solid var(--line); background: #fff; border-radius: 7px; padding: 3px 9px; font-size: 12px; font-weight: 700; cursor: pointer; color: #000; }
+    .mini:hover { border-color: var(--wine); }
     .footer { text-align: center; color: #95868a; font-size: 11px; padding: 20px 10px; }
   </style>
 </head>
@@ -91,7 +97,7 @@
         </div>
         <button class="btn" id="clearStart" type="button">Clear</button>
         <label class="check"><input type="checkbox" id="showElapsed"> Show elapsed time</label>
-        <div class="note">Late is counted after the grace period ends. Arriving within the grace period counts as on time. Elapsed is the time between time in and time out. Settings are remembered for each event on this device.</div>
+        <div class="note">Late is counted after the grace period ends. Elapsed is the time between time in and time out. <span id="settingsNote"></span></div>
       </div>
 
       <div id="summary"></div>
@@ -108,13 +114,13 @@
     const API_URL = 'https://script.google.com/macros/s/AKfycbwyudP0jRC3PE5uG7UC7gZ79wnSOnIiENxyrGBmoADG5AbB4rV8ZDGZFcz9JoA-AARI/exec';
 
     const $ = function (id) { return document.getElementById(id); };
-    let idToken = null;
     let loadCounter = 0;
     let lastData = null;
+    let isAdmin = false;
+    let saveTimer = null;
     const groupState = {};   // each list remembers its own filter and sorting
     const redraws = [];      // one redraw function per list
 
-    // Use the sign-in made on the homepage (same browser tab)
     // Use the sign-in saved by the homepage (works in any tab, and lasts 30 days)
     let session = null;
     try { session = localStorage.getItem('jpsme_session'); } catch (e) { /* ignore */ }
@@ -133,11 +139,6 @@
 
     function backToSignIn() {
       try { localStorage.removeItem('jpsme_session'); } catch (e) { /* ignore */ }
-      location.replace('index.html');
-    }
-
-    function backToSignIn() {
-      try { sessionStorage.removeItem('jpsme_token'); } catch (e) { /* ignore */ }
       location.replace('index.html');
     }
 
@@ -182,7 +183,6 @@
     }
 
     // Text and color class for the Late / Early column
-    // Text and color class for the Late / Early column
     function lateInfo(r) {
       const start = startMinutes();
       if (!r.present || start === null) return { text: '--', cls: '' };
@@ -208,19 +208,26 @@
       return describe(b - a);
     }
 
-    // ---------- saved settings (per event, on this device) ----------
-    function startKey() { return 'jpsme_start_' + $('event').value; }
+    // ---------- event settings (start time and grace period are saved once per event) ----------
+    function setEditable() {
+      ['start', 'grace', 'customGrace', 'clearStart'].forEach(function (id) { $(id).disabled = !isAdmin; });
+      $('settingsNote').textContent = isAdmin
+        ? 'Changes are saved for this event, so everyone sees the same start time and grace period.'
+        : 'The start time and grace period are set by an admin for this event.';
+    }
 
-    function restoreSettings() {
-      let s = {};
-      try { s = JSON.parse(localStorage.getItem(startKey()) || '{}'); } catch (e) { s = {}; }
-      if (!s || typeof s !== 'object') s = {};
+    function applySettings(s) {
+      s = s || {};
       $('start').value = s.start || '';
-      $('grace').value = s.grace || '0';
-      if (!$('grace').value) $('grace').value = '0';
-      $('customGrace').value = s.custom || '';
+      const g = String(s.grace === undefined ? 0 : s.grace);
+      if (['0', '5', '10', '15', '30'].indexOf(g) !== -1) {
+        $('grace').value = g;
+        $('customGrace').value = '';
+      } else {
+        $('grace').value = 'custom';
+        $('customGrace').value = g;
+      }
       $('customWrap').classList.toggle('hidden', $('grace').value !== 'custom');
-      try { $('showElapsed').checked = localStorage.getItem('jpsme_elapsed') === '1'; } catch (e) { /* ignore */ }
     }
 
     // ---------- loading ----------
@@ -229,6 +236,9 @@
         const data = await api({ action: 'init' });
         if (data.authError) { backToSignIn(); return; }
         if (!data.ok) { setMsg(data.message, true); return; }
+
+        isAdmin = !!(data.officer && data.officer.role === 'ADMIN');
+        setEditable();
 
         const select = $('event');
         const keep = select.value || decodeURIComponent(location.hash.slice(1));
@@ -256,8 +266,7 @@
       $('summary').textContent = '';
       lastData = null;
       if (!eventName) { setMsg(''); return; }
-
-      restoreSettings();
+      try { $('showElapsed').checked = localStorage.getItem('jpsme_elapsed') === '1'; } catch (e) { /* ignore */ }
 
       const mine = ++loadCounter;
       setMsg('Loading attendees...');
@@ -267,6 +276,7 @@
         if (data.authError) { backToSignIn(); return; }
         if (!data.ok) { setMsg(data.message, true); return; }
         setMsg('');
+        applySettings(data.settings);
         render(data);
       } catch (e) {
         setMsg('Could not load the attendees. Check your connection.', true);
@@ -302,10 +312,44 @@
       else { st.sort = ''; st.dir = 'asc'; }
     }
 
+    // ---------- excuses (admins) ----------
+    async function findRef(r) {
+      const data = await api({ action: 'search', query: r.name });
+      if (data.authError) { backToSignIn(); return null; }
+      if (!data.ok) throw new Error(data.message);
+      const hit = data.students.filter(function (s) { return s.name === r.name && s.block === r.block; })[0];
+      return hit ? hit.ref : null;
+    }
+
+    async function changeExcuse(r, remove) {
+      const ask = remove
+        ? 'Reason for removing the excuse of ' + r.name + ':'
+        : 'Reason for excusing ' + r.name + ' (it is shown in the reports):';
+      const reason = prompt(ask);
+      if (reason === null) return;
+      if (reason.trim().length < 3) { alert('Please type a reason (at least 3 characters).'); return; }
+
+      setMsg('Working...');
+      try {
+        const ref = await findRef(r);
+        if (!ref) { setMsg('Could not find this student. Please try again.', true); return; }
+        const data = await api({ action: 'correct', event: $('event').value, ref: ref,
+                                 correction: remove ? 'REMOVE_EXCUSED' : 'MARK_EXCUSED', reason: reason.trim() });
+        if (data.authError) { backToSignIn(); return; }
+        if (!data.ok) { setMsg(data.message, true); return; }
+        await loadAttendees();
+        setMsg(data.message);
+      } catch (e) {
+        setMsg('Could not save. Check your connection and try again.', true);
+      }
+    }
+
     // ---------- one list (OFFICERS or a block) ----------
     function makeGroup(title, allRows, isOfficerGroup) {
       const st = groupState[title] || (groupState[title] = { status: 'present', sort: '', dir: 'asc' });
-      const presentCount = allRows.filter(function (r) { return r.present; }).length;
+      const nPresent = allRows.filter(function (r) { return r.present; }).length;
+      const nExcused = allRows.filter(function (r) { return r.excused; }).length;
+      const nAbsent = allRows.length - nPresent - nExcused;
 
       const d = document.createElement('details');
       d.open = true;
@@ -313,7 +357,7 @@
       const s = document.createElement('summary');
       s.innerHTML = '<span></span><span class="count"></span>';
       s.firstChild.textContent = title;
-      s.lastChild.textContent = presentCount + ' present, ' + (allRows.length - presentCount) + ' absent';
+      s.lastChild.textContent = nPresent + ' present, ' + (nExcused ? nExcused + ' excused, ' : '') + nAbsent + ' absent';
       d.appendChild(s);
 
       // Filter bar
@@ -322,7 +366,7 @@
       const lab = document.createElement('label');
       lab.textContent = 'Show:';
       const sel = document.createElement('select');
-      [['present', 'Present only'], ['absent', 'Absent only'], ['both', 'Present and absent']].forEach(function (o) {
+      [['present', 'Present only'], ['absent', 'Absent only'], ['excused', 'Excused only'], ['all', 'Everyone']].forEach(function (o) {
         const opt = document.createElement('option');
         opt.value = o[0];
         opt.textContent = o[1];
@@ -359,7 +403,8 @@
       function draw() {
         const showElapsed = $('showElapsed').checked;
         let rows = allRows.filter(function (r) {
-          return st.status === 'both' || (st.status === 'present' ? r.present : !r.present);
+          const state = r.present ? 'present' : (r.excused ? 'excused' : 'absent');
+          return st.status === 'all' || state === st.status;
         });
         rows = sortRows(rows, st);
 
@@ -374,6 +419,7 @@
         hr.appendChild(headCell('Time out', null));
         hr.appendChild(headCell('Late / Early', null));
         if (showElapsed) hr.appendChild(headCell('Elapsed', null));
+        if (isAdmin) hr.appendChild(headCell('Action', null));
         thead.appendChild(hr);
         table.appendChild(thead);
 
@@ -381,15 +427,16 @@
         if (rows.length === 0) {
           const tr = document.createElement('tr');
           const td = document.createElement('td');
-          td.colSpan = 8;
+          td.colSpan = hr.children.length;
           td.textContent = 'Nobody to show with this filter.';
           tr.appendChild(td);
           body.appendChild(tr);
         }
 
         rows.forEach(function (r, i) {
+          const state = r.present ? 'present' : (r.excused ? 'excused' : 'absent');
           const tr = document.createElement('tr');
-          if (!r.present) tr.className = 'absentrow';
+          if (state !== 'present') tr.className = 'absentrow';
           const add = function (text, cls) {
             const td = document.createElement('td');
             if (cls) td.className = cls;
@@ -407,12 +454,34 @@
             nameCell.appendChild(pos);
           }
           if (isOfficerGroup) add(r.block);
-          add(r.present ? 'Present' : 'Absent', r.present ? 'here' : 'gone');
+
+          const statusCell = add(state === 'present' ? 'Present' : (state === 'excused' ? 'Excused' : 'Absent'),
+                                 state === 'present' ? 'here' : (state === 'excused' ? 'exc' : 'gone'));
+          if (state === 'excused' && r.reason) {
+            const why = document.createElement('span');
+            why.className = 'reason';
+            why.textContent = r.reason;
+            statusCell.appendChild(why);
+          }
+
           add(r.present ? (r.timeIn || '--') : '--');
           add(r.present ? (r.timeOut || '--') : '--');
           const late = lateInfo(r);
           add(late.text, late.cls);
           if (showElapsed) add(elapsedText(r));
+
+          if (isAdmin) {
+            const td = document.createElement('td');
+            if (state !== 'present') {
+              const b = document.createElement('button');
+              b.type = 'button';
+              b.className = 'mini';
+              b.textContent = state === 'excused' ? 'Remove excuse' : 'Excuse';
+              b.onclick = function () { changeExcuse(r, state === 'excused'); };
+              td.appendChild(b);
+            }
+            tr.appendChild(td);
+          }
           body.appendChild(tr);
         });
 
@@ -429,8 +498,9 @@
     // ---------- page ----------
     function updateSummary() {
       if (!lastData) return;
-      let text = lastData.present + ' present, ' + lastData.absent + ' absent (' +
-                 (lastData.present + lastData.absent) + ' registered students).';
+      let text = lastData.present + ' present, ' + (lastData.excused ? lastData.excused + ' excused, ' : '') +
+                 lastData.absent + ' absent (' +
+                 (lastData.present + lastData.excused + lastData.absent) + ' registered students).';
       const start = startMinutes();
       if (start !== null) {
         let late = 0;
@@ -459,23 +529,38 @@
     // Changing the start time, grace period or elapsed option updates every list right away
     function startChanged() {
       $('customWrap').classList.toggle('hidden', $('grace').value !== 'custom');
-      try {
-        if ($('event').value) {
-          localStorage.setItem(startKey(), JSON.stringify({
-            start: $('start').value, grace: $('grace').value, custom: $('customGrace').value
-          }));
-        }
-        localStorage.setItem('jpsme_elapsed', $('showElapsed').checked ? '1' : '0');
-      } catch (e) { /* ignore */ }
+      try { localStorage.setItem('jpsme_elapsed', $('showElapsed').checked ? '1' : '0'); } catch (e) { /* ignore */ }
       updateSummary();
       redraws.forEach(function (f) { f(); });
     }
-    $('start').oninput = startChanged;
-    $('start').onchange = startChanged;
-    $('grace').onchange = startChanged;
-    $('customGrace').oninput = startChanged;
+
+    // An admin changed the start time or grace period: show it and save it for the event
+    function settingsChanged() {
+      startChanged();
+      if (!isAdmin || !$('event').value) return;
+      clearTimeout(saveTimer);
+      saveTimer = setTimeout(saveSettings, 700);
+    }
+
+    async function saveSettings() {
+      const eventName = $('event').value;
+      if (!eventName) return;
+      try {
+        const data = await api({ action: 'saveSettings', event: eventName, start: $('start').value, grace: graceMinutes() });
+        if (data.authError) { backToSignIn(); return; }
+        setMsg(data.ok ? 'Event settings saved.' : data.message, !data.ok);
+        if (data.ok) setTimeout(function () { if ($('msg').textContent === 'Event settings saved.') setMsg(''); }, 2500);
+      } catch (e) {
+        setMsg('Could not save the event settings. Check your connection.', true);
+      }
+    }
+
+    $('start').oninput = settingsChanged;
+    $('start').onchange = settingsChanged;
+    $('grace').onchange = settingsChanged;
+    $('customGrace').oninput = settingsChanged;
     $('showElapsed').onchange = startChanged;
-    $('clearStart').onclick = function () { $('start').value = ''; startChanged(); };
+    $('clearStart').onclick = function () { $('start').value = ''; settingsChanged(); };
 
     $('event').onchange = function () {
       history.replaceState(null, '', location.pathname + ($('event').value ? '#' + encodeURIComponent($('event').value) : ''));
@@ -483,6 +568,7 @@
     };
     $('refresh').onclick = function () { loadEvents(); };
 
+    setEditable();
     loadEvents();
   </script>
 </body>
