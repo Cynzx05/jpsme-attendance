@@ -266,6 +266,8 @@
           <select id="fixAction">
             <option value="CLEAR_TIME_OUT">Clear time out (mark as inside again)</option>
             <option value="DELETE_RECORD">Delete the whole record for this event</option>
+            <option value="MARK_EXCUSED">Mark as excused (type the reason below)</option>
+            <option value="REMOVE_EXCUSED">Remove an excuse</option>
           </select>
           <input type="text" id="fixReason" placeholder="Reason (required)" autocomplete="off">
           <button class="btn primary" id="fixBtn">Apply correction</button>
@@ -570,10 +572,38 @@
       m.className = 'm';
       m.textContent = data.message || '';
       box.appendChild(m);
+      if (data.undo && data.student) addUndoButton(box, data);
 
       if (navigator.vibrate) navigator.vibrate(kind.buzz);
       playSound(kind.sound);
       addRecent(kind.title, data.student ? data.student.name : '(not recognized)');
+    }
+    // "Undo this scan" button on a time in / time out result (the server allows it for 10 minutes)
+    function addUndoButton(box, data) {
+      const eventName = selectedEvent;
+      const u = data.undo;
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = 'btn secondary';
+      btn.style.marginTop = '10px';
+      btn.textContent = 'Undo this scan';
+      btn.onclick = async function () {
+        const what = u.type === 'IN' ? 'time in' : 'time out';
+        if (!confirm('Undo the ' + what + ' of ' + data.student.name + '?')) return;
+        btn.disabled = true;
+        try {
+          const res = await api({ action: 'undo', event: eventName, row: u.row, type: u.type, stamp: u.stamp, token: u.token });
+          if (res.authError) { handleAuthProblem(res); return; }
+          showPlain(res.message || (res.ok ? 'Scan undone.' : 'Could not undo this scan.'));
+          if (res.stats && eventName === selectedEvent) setStats(res.stats);
+          if (res.ok) addRecent('UNDONE', data.student.name);
+          lastCode = '';                      // the card can be scanned again right away
+        } catch (e) {
+          btn.disabled = false;
+          showPlain('Network problem. The scan was not undone. Please try again.');
+        }
+      };
+      box.appendChild(btn);
     }
 
     function addRecent(title, name) {
@@ -947,7 +977,9 @@
       const reason = $('fixReason').value.trim();
       if (reason.length < 3) { msg.textContent = 'Please enter a reason.'; return; }
 
-      const what = action === 'DELETE_RECORD' ? 'DELETE the whole record of' : 'CLEAR the time out of';
+      const WORDS = { CLEAR_TIME_OUT: 'CLEAR the time out of', DELETE_RECORD: 'DELETE the whole record of',
+                      MARK_EXCUSED: 'mark as EXCUSED', REMOVE_EXCUSED: 'REMOVE the excuse of' };
+      const what = WORDS[action] || action;
       if (!confirm('Are you sure you want to ' + what + ' ' + fixStudent.name + ' in "' + eventTitle() + '"?')) return;
 
       msg.textContent = 'Working...';
