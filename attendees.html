@@ -118,6 +118,8 @@
     let lastData = null;
     let isAdmin = false;
     let saveTimer = null;
+    let settingsBusy = false;    // true while an admin is typing or a save is in progress
+    let settingsEvent = '';
     const groupState = {};   // each list remembers its own filter and sorting
     const redraws = [];      // one redraw function per list
 
@@ -571,20 +573,26 @@
     function settingsChanged() {
       startChanged();
       if (!isAdmin || !$('event').value) return;
+      settingsBusy = true;
+      settingsEvent = $('event').value;
       clearTimeout(saveTimer);
       saveTimer = setTimeout(saveSettings, 700);
     }
 
     async function saveSettings() {
-      const eventName = $('event').value;
-      if (!eventName) return;
+      const eventName = settingsEvent;
+      const start = $('start').value;
+      const grace = graceMinutes();
+      if (!eventName) { settingsBusy = false; return; }
       try {
-        const data = await api({ action: 'saveSettings', event: eventName, start: $('start').value, grace: graceMinutes() });
+        const data = await api({ action: 'saveSettings', event: eventName, start: start, grace: grace });
         if (data.authError) { backToSignIn(); return; }
         setMsg(data.ok ? 'Event settings saved.' : data.message, !data.ok);
         if (data.ok) setTimeout(function () { if ($('msg').textContent === 'Event settings saved.') setMsg(''); }, 2500);
       } catch (e) {
         setMsg('Could not save the event settings. Check your connection.', true);
+      } finally {
+        settingsBusy = false;
       }
     }
 
@@ -602,6 +610,31 @@
     };
     $('refresh').onclick = function () { loadEvents(); };
 
+    // Finish saving the previous event's settings before another event is shown
+    $('event').addEventListener('change', function () {
+      if (settingsBusy) { clearTimeout(saveTimer); saveSettings(); }
+    });
+
+    // Stay in sync with changes made on the scanner page or on another device
+    async function pollSettings() {
+      const eventName = $('event').value;
+      if (!eventName || document.hidden || settingsBusy || !lastData) return;
+      const a = document.activeElement;
+      if (a && ['start', 'grace', 'customGrace'].indexOf(a.id) !== -1) return;    // do not overwrite while typing
+      try {
+        const data = await api({ action: 'getSettings', event: eventName });
+        if (data.authError) { backToSignIn(); return; }
+        if (!data.ok || eventName !== $('event').value || settingsBusy) return;
+        const s = data.settings || {};
+        if ((s.start || '') !== $('start').value || (s.grace || 0) !== graceMinutes()) {
+          applySettings(s);
+          startChanged();                     // the Late / Early column and the count update
+        }
+      } catch (e) { /* the next check will try again */ }
+    }
+    setInterval(pollSettings, 20000);
+    document.addEventListener('visibilitychange', function () { if (!document.hidden) pollSettings(); });
+    
     setEditable();
     loadEvents();
   </script>
