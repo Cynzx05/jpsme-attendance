@@ -241,7 +241,7 @@
         setEditable();
 
         const select = $('event');
-        const keep = select.value || decodeURIComponent(location.hash.slice(1));
+        const keep = select.value || decodeURIComponent(location.hash.slice(1)) || savedEvent();
         select.innerHTML = '';
         const first = document.createElement('option');
         first.value = '';
@@ -337,11 +337,43 @@
                                  correction: remove ? 'REMOVE_EXCUSED' : 'MARK_EXCUSED', reason: reason.trim() });
         if (data.authError) { backToSignIn(); return; }
         if (!data.ok) { setMsg(data.message, true); return; }
-        await loadAttendees();
+        applyExcuseLocally(r, !remove, reason.trim());     // change this student only; nothing else on the page changes
+        rerender();
         setMsg(data.message);
       } catch (e) {
         setMsg('Could not save. Check your connection and try again.', true);
       }
+    }
+
+    // After an excuse is saved: change that student in the lists already on the page (no reload)
+    function applyExcuseLocally(r, makeExcused, reason) {
+      if (!lastData) return;
+      const touch = function (list) {
+        list.forEach(function (x) {
+          if (x.name === r.name && x.block === r.block) {
+            x.excused = makeExcused;
+            x.reason = makeExcused ? reason : '';
+          }
+        });
+      };
+      touch(lastData.officers);                              // officers are in two lists: officers and their block
+      lastData.blocks.forEach(function (g) { touch(g.rows); });
+      if (makeExcused) { lastData.excused++; lastData.absent--; } else { lastData.excused--; lastData.absent++; }
+    }
+
+    // Redraw the lists and keep the scroll position
+    function rerender() {
+      const y = window.scrollY;
+      render(lastData);
+      window.scrollTo(0, y);
+    }
+
+    // Remember the selected event on this page too
+    function savedEvent() {
+      try { return localStorage.getItem('jpsme_att_event') || ''; } catch (e) { return ''; }
+    }
+    function rememberEvent(name) {
+      try { localStorage.setItem('jpsme_att_event', name || ''); } catch (e) { /* ignore */ }
     }
 
     // ---------- one list (OFFICERS or a block) ----------
@@ -352,7 +384,8 @@
       const nAbsent = allRows.length - nPresent - nExcused;
 
       const d = document.createElement('details');
-      d.open = true;
+      d.open = st.open !== false;
+      d.addEventListener('toggle', function () { st.open = d.open; });
 
       const s = document.createElement('summary');
       s.innerHTML = '<span></span><span class="count"></span>';
@@ -563,6 +596,7 @@
     $('clearStart').onclick = function () { $('start').value = ''; settingsChanged(); };
 
     $('event').onchange = function () {
+      rememberEvent($('event').value);
       history.replaceState(null, '', location.pathname + ($('event').value ? '#' + encodeURIComponent($('event').value) : ''));
       loadAttendees();
     };
