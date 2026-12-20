@@ -250,12 +250,25 @@
         first.textContent = data.events.length ? '- Select an event -' : '- No events found -';
         select.appendChild(first);
         data.events.forEach(function (ev) {
+        data.events.forEach(function (ev) {
           const o = document.createElement('option');
           o.value = ev.name;
-          o.textContent = ev.title;
+          o.textContent = ev.title + (ev.closed ? ' (closed)' : '');
           select.appendChild(o);
         });
-        select.value = data.events.some(function (ev) { return ev.name === keep; }) ? keep : '';
+        const archived = data.archived || [];
+        if (archived.length) {
+          const group = document.createElement('optgroup');
+          group.label = 'Archived events';
+          archived.forEach(function (ev) {
+            const o = document.createElement('option');
+            o.value = ev.name;
+            o.textContent = ev.title;
+            group.appendChild(o);
+          });
+          select.appendChild(group);
+        }
+        select.value = data.events.concat(archived).some(function (ev) { return ev.name === keep; }) ? keep : '';
         if (select.value) loadAttendees();
       } catch (e) {
         setMsg('Could not reach the server. Check your connection.', true);
