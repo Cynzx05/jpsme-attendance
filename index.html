@@ -325,7 +325,7 @@
 
     window.addEventListener('load', function () {
       session = loadSession();
-      if (session) { loadApp(); } else { showSignin(''); }
+      if (session) { $('signin').classList.add('hidden'); loadApp(); } else { showSignin(''); }
       startSignIn();
     });
 
@@ -441,9 +441,18 @@
       return opt && opt.value ? opt.textContent : '';
     }
 
+
+    // Remember the selected event, so coming back from another page (or a refresh) keeps it
+    function savedEvent() {
+      try { return localStorage.getItem('jpsme_event') || ''; } catch (e) { return ''; }
+    }
+    function rememberEvent(name) {
+      try { localStorage.setItem('jpsme_event', name || ''); } catch (e) { /* ignore */ }
+    }
+    
     function fillEvents() {
       const select = $('event');
-      const keep = selectedEvent;
+      const keep = selectedEvent || savedEvent();
       select.innerHTML = '';
       const first = document.createElement('option');
       first.value = '';
@@ -466,6 +475,7 @@
       const wasScanning = scanning;
       stopCamera();
       selectedEvent = $('event').value;
+      rememberEvent(selectedEvent);
       setStats(null);
       updateCamButton();
       refreshStats();
