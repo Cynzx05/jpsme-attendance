@@ -149,6 +149,11 @@
     .resultbox .n,
     #fixSelected,
     .signin h2 { color: #000; }
+
+
+    input[type=time], input[type=number] { padding: 10px 12px; border: 1px solid #cbc8ca; border-radius: 10px; background: #fff; color: var(--ink); font-size: 16px; }
+    #evGrace { flex: 0 0 auto; width: auto; }
+    
   </style>
 </head>
 <body>
@@ -258,6 +263,32 @@
           <ol id="recent"></ol>
         </aside>
 
+        <section class="card c-admin hidden" id="adminEvent">
+          <h2>Admin: events</h2>
+          <label class="lbl" for="newEventName">Create a new event</label>
+          <div class="evrow">
+            <input type="text" id="newEventName" placeholder="Event name, for example 5th General Meeting" autocomplete="off" style="flex:1; min-width:0;">
+            <button class="btn primary" id="createEventBtn" type="button">Create</button>
+          </div>
+          <div id="createMsg" style="font-size:13px; margin-top:8px;"></div>
+
+          <label class="lbl" style="margin-top:16px;">Start time and grace period (selected event)</label>
+          <div class="evrow" style="flex-wrap:wrap; align-items:center;">
+            <input type="time" id="evStart">
+            <select id="evGrace">
+              <option value="0">No grace period</option>
+              <option value="5">5 minutes</option>
+              <option value="10">10 minutes</option>
+              <option value="15">15 minutes</option>
+              <option value="30">30 minutes</option>
+              <option value="custom">Custom...</option>
+            </select>
+            <input type="number" id="evCustom" class="hidden" min="0" max="600" step="1" placeholder="minutes" style="width:100px;">
+            <button class="btn secondary" id="evClear" type="button">Clear</button>
+          </div>
+          <div id="evMsg" style="font-size:13px; margin-top:8px; color:#706b6d;"></div>
+        </section>
+        
         <section class="card c-admin hidden" id="admin">
           <h2>Admin: correct a record</h2>
           <input type="text" id="fixSearch" placeholder="Search by name" autocomplete="off">
@@ -429,11 +460,13 @@
       $('who').textContent = data.officer.name || data.officer.email;
       $('role').textContent = data.officer.role;
       $('admin').classList.toggle('hidden', data.officer.role !== 'ADMIN');
+      $('adminEvent').classList.toggle('hidden', data.officer.role !== 'ADMIN');
       events = data.events || [];
       fillEvents();
       showApp();
       refreshStats();
       flushQueue();
+      loadEventSettings();
     }
 
     function eventTitle() {
@@ -1045,6 +1078,146 @@
         location.href = 'attendees.html' + (selectedEvent ? '#' + encodeURIComponent(selectedEvent) : '');
       };
     })();
+
+    // ---------- ADMIN: CREATE EVENT, START TIME AND GRACE PERIOD ----------
+    let evBusy = false;          // true while an admin is typing or a save is in progress
+    let evTimer = null;
+    let evPendingEvent = '';
+
+    function evGraceMinutes() {
+      const v = $('evGrace').value;
+      if (v === 'custom') {
+        const n = parseInt($('evCustom').value, 10);
+        return isNaN(n) || n < 0 ? 0 : n;
+      }
+      return parseInt(v, 10) || 0;
+    }
+
+    function setEvEditable() {
+      const on = !!selectedEvent;
+      ['evStart', 'evGrace', 'evCustom', 'evClear'].forEach(function (id) { $(id).disabled = !on; });
+      if (!on) {
+        $('evMsg').style.color = '#706b6d';
+        $('evMsg').textContent = 'Select an event above to set its start time and grace period.';
+      } else if ($('evMsg').textContent.indexOf('Select an event') === 0) {
+        $('evMsg').textContent = '';
+      }
+    }
+
+    function applyEventSettings(s) {
+      s = s || {};
+      $('evStart').value = s.start || '';
+      const g = String(s.grace === undefined ? 0 : s.grace);
+      if (['0', '5', '10', '15', '30'].indexOf(g) !== -1) {
+        $('evGrace').value = g;
+        $('evCustom').value = '';
+      } else {
+        $('evGrace').value = 'custom';
+        $('evCustom').value = g;
+      }
+      $('evCustom').classList.toggle('hidden', $('evGrace').value !== 'custom');
+    }
+
+    // Read the saved start time and grace period of the selected event
+    async function loadEventSettings(force) {
+      if ($('adminEvent').classList.contains('hidden')) return;      // only admins see this card
+      setEvEditable();
+      if (!selectedEvent) { applyEventSettings({}); return; }
+      const eventName = selectedEvent;
+      try {
+        const data = await api({ action: 'getSettings', event: eventName }, true);
+        if (data.authError) { handleAuthProblem(data); return; }
+        if (data.ok && eventName === selectedEvent && (force || !evBusy)) applyEventSettings(data.settings);
+      } catch (e) { /* the next check will try again */ }
+    }
+
+    // The admin changed the start time or grace period: save it (the attendees page picks it up)
+    function evChanged() {
+      $('evCustom').classList.toggle('hidden', $('evGrace').value !== 'custom');
+      if (!selectedEvent) return;
+      evBusy = true;
+      evPendingEvent = selectedEvent;
+      clearTimeout(evTimer);
+      evTimer = setTimeout(saveEvSettings, 700);
+    }
+
+    async function saveEvSettings() {
+      const eventName = evPendingEvent;
+      const start = $('evStart').value;
+      const grace = evGraceMinutes();
+      if (!eventName) { evBusy = false; return; }
+      const msg = $('evMsg');
+      try {
+        const data = await api({ action: 'saveSettings', event: eventName, start: start, grace: grace }, true);
+        if (data.authError) { handleAuthProblem(data); return; }
+        msg.style.color = data.ok ? '#1b7f3b' : '#b00020';
+        msg.textContent = data.ok ? 'Saved. The attendees page uses these values too.' : data.message;
+      } catch (e) {
+        msg.style.color = '#b00020';
+        msg.textContent = 'Network problem. The change was not saved.';
+      } finally {
+        evBusy = false;
+      }
+    }
+
+    $('evStart').oninput = evChanged;
+    $('evStart').onchange = evChanged;
+    $('evGrace').onchange = evChanged;
+    $('evCustom').oninput = evChanged;
+    $('evClear').onclick = function () { $('evStart').value = ''; evChanged(); };
+
+    // Switching events: finish saving the previous event first, then show the new event's values
+    $('event').addEventListener('change', function () {
+      if (evBusy) { clearTimeout(evTimer); saveEvSettings(); }
+      loadEventSettings(true);
+    });
+
+    // Create an event: a new tab with the headers, selected right away
+    $('createEventBtn').onclick = async function () {
+      const msg = $('createMsg');
+      const title = $('newEventName').value.trim();
+      if (!title) { msg.style.color = '#b00020'; msg.textContent = 'Please type the event name.'; return; }
+
+      $('createEventBtn').disabled = true;
+      msg.style.color = '#222';
+      msg.textContent = 'Creating the event and its sheet...';
+      try {
+        const data = await api({ action: 'createEvent', title: title });
+        if (data.authError) { handleAuthProblem(data); return; }
+        if (!data.ok) { msg.style.color = '#b00020'; msg.textContent = data.message; return; }
+
+        const list = await api({ action: 'init' }, true);
+        if (list.ok) events = list.events || [];
+        stopCamera();                                    // the scanner now points at the new event
+        selectedEvent = data.event;
+        if (typeof rememberEvent === 'function') rememberEvent(data.event);
+        fillEvents();
+        setStats(null);
+        refreshStats();
+        loadEventSettings(true);
+        $('newEventName').value = '';
+        msg.style.color = '#1b7f3b';
+        msg.textContent = data.message + ' It is selected now: set its start time and grace period below.';
+        showPlain('Event selected: ' + eventTitle() + '. Start the camera to scan.');
+      } catch (e) {
+        msg.style.color = '#b00020';
+        msg.textContent = 'Network problem. Check the event list and try again.';
+      } finally {
+        $('createEventBtn').disabled = false;
+      }
+    };
+    $('newEventName').addEventListener('keydown', function (e) { if (e.key === 'Enter') $('createEventBtn').click(); });
+
+    // Stay in sync with changes made on the attendees page or on another device
+    async function pollEventSettings() {
+      if (document.hidden || evBusy || !selectedEvent) return;
+      const a = document.activeElement;
+      if (a && ['evStart', 'evGrace', 'evCustom'].indexOf(a.id) !== -1) return;   // do not overwrite while typing
+      await loadEventSettings(false);
+    }
+    setInterval(pollEventSettings, 20000);
+    document.addEventListener('visibilitychange', function () { if (!document.hidden) pollEventSettings(); });
+    
   </script>
 </body>
 </html>
