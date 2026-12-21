@@ -1,0 +1,732 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>JPSME Attendance Summary</title>
+  <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js"></script>
+  <style>
+    :root { --deep: #4e101d; --maroon: #701b2b; --wine: #8b2639; --ink: #242124; --muted: #706b6d; --line: #dedbdd; }
+    * { box-sizing: border-box; }
+    body { margin: 0; background: #f3f3f3; color: var(--ink); font: 15px/1.45 Inter, "Segoe UI", Arial, sans-serif; }
+    button, select, input { font: inherit; }
+    .hidden { display: none !important; }
+    .topbar { background: var(--deep); color: #fff; padding: 16px 22px; display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+    .topbar b { letter-spacing: .02em; font-size: 16px; }
+    .topbar small { display: block; font-weight: 400; opacity: .8; font-size: 12px; }
+    .back { color: #fff; text-decoration: none; border: 1px solid #ffffff77; border-radius: 9px; padding: 8px 14px; font-weight: 700; white-space: nowrap; }
+    .shell { max-width: 1200px; margin: 26px auto; padding: 0 16px; }
+    h1 { font-size: clamp(22px, 4vw, 30px); margin: 0 0 14px; color: #000; }
+    h2 { font-size: 17px; margin: 0 0 12px; color: #000; }
+    .card { background: #fff; border: 1px solid var(--line); border-radius: 16px; padding: 18px; box-shadow: 0 5px 20px #4e101d0a; margin-bottom: 16px; }
+    label.lbl { display: block; font-size: 12px; font-weight: 750; color: #514b4e; margin-bottom: 6px; text-transform: uppercase; }
+    .row { display: flex; gap: 12px; flex-wrap: wrap; align-items: flex-end; }
+    .row select, .row input[type=text], .row input[type=number] { padding: 10px 12px; border: 1px solid #cbc8ca; border-radius: 10px; background: #fff; font-size: 15px; }
+    .btn { border: 1px solid var(--line); background: #fff; border-radius: 9px; padding: 10px 16px; font-weight: 750; cursor: pointer; color: #000; }
+    .tabs { display: flex; gap: 8px; margin: 0 0 14px; }
+    .tab { border: 1px solid var(--line); background: #fff; border-radius: 10px; padding: 10px 18px; font-weight: 800; cursor: pointer; color: #000; }
+    .tab.on { background: var(--maroon); color: #fff; border-color: var(--maroon); }
+    #msg { color: var(--muted); margin-top: 10px; }
+    #msg.err { color: #b00020; }
+    details.events { margin-top: 12px; border: 1px solid var(--line); border-radius: 10px; }
+    details.events summary { cursor: pointer; padding: 10px 12px; font-weight: 700; }
+    .evlist { padding: 4px 12px 10px; display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 320px), 1fr)); gap: 2px 14px; }
+    .evlist label { cursor: pointer; font-size: 14px; }
+    .evlist small { color: var(--muted); }
+    .links { padding: 0 12px 10px; font-size: 12px; }
+    .links a { color: var(--wine); cursor: pointer; text-decoration: underline; margin-right: 14px; }
+    .legend { font-size: 13px; color: var(--muted); margin: 10px 0; }
+    .tablewrap { overflow-x: auto; }
+    table { border-collapse: collapse; font-size: 13px; width: 100%; }
+    th, td { padding: 6px 8px; border-top: 1px solid var(--line); text-align: left; white-space: nowrap; }
+    th { background: #f7f7f7; font-size: 11px; text-transform: uppercase; color: #514b4e; vertical-align: bottom; }
+    th.sortable { cursor: pointer; user-select: none; }
+    th.sortable:hover { color: var(--wine); }
+    th.ev, td.mark { text-align: center; padding: 6px 3px; }
+    .vt { writing-mode: vertical-rl; transform: rotate(180deg); max-height: 160px; overflow: hidden; text-overflow: ellipsis; margin: 0 auto; font-size: 11px; }
+    td.mark { font-weight: 800; }
+    .m-P { color: #1b7f3b; } .m-L { color: #b8860b; } .m-E { color: #1d4a91; } .m-A { color: #c62828; }
+    td.num, th.num { color: var(--muted); width: 36px; }
+    td.n { text-align: center; }
+    tr.flag td { background: #fdecec; }
+    tr.flag td.na { color: #c62828; font-weight: 800; }
+    .pos { display: block; font-size: 11px; color: var(--muted); }
+    .kpis { display: grid; grid-template-columns: repeat(auto-fill, minmax(190px, 1fr)); gap: 12px; }
+    .kpi { border: 1px solid var(--line); border-radius: 12px; padding: 12px; background: #f9f9f9; }
+    .kpi span { display: block; font-size: 12px; color: var(--muted); }
+    .kpi b { display: block; font-size: 24px; color: #000; margin-top: 2px; }
+    .kpi small { color: var(--muted); }
+    .charts { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 420px), 1fr)); gap: 16px; }
+    .chartbox { position: relative; height: 300px; }
+    .printonly { display: none; }
+    .footer { text-align: center; color: #95868a; font-size: 11px; padding: 20px 10px; }
+    @page { size: landscape; margin: 10mm; }
+    @media print {
+      .topbar, .tabs, .footer, #filters .row, details.events, #msg, .controls, .noprint { display: none !important; }
+      .printonly { display: block !important; margin: 0 0 8px; font-weight: 700; }
+      body { background: #fff; }
+      .shell { max-width: none; margin: 0; padding: 0; }
+      .card { box-shadow: none; border: none; padding: 0; margin-bottom: 8px; }
+      .tablewrap { overflow: visible; }
+      th, td { padding: 3px 4px; font-size: 10px; }
+      tr { page-break-inside: avoid; }
+      .charts { display: block; }
+      .chartbox { page-break-inside: avoid; margin-bottom: 10px; }
+    }
+  </style>
+</head>
+<body>
+  <header class="topbar">
+    <div><b>JPSME QR ATTENDANCE</b><small>Summary and statistics</small></div>
+    <a class="back" href="index.html">&larr; Back to scanner</a>
+  </header>
+
+  <main class="shell">
+    <h1>Attendance Summary &amp; Statistics</h1>
+
+    <div class="tabs">
+      <button class="tab on" id="tabSummary" type="button">Summary</button>
+      <button class="tab" id="tabStats" type="button">Statistics</button>
+    </div>
+
+    <section class="card" id="filters">
+      <div class="row">
+        <div>
+          <label class="lbl" for="ay">Academic year</label>
+          <select id="ay"></select>
+        </div>
+        <div>
+          <label class="lbl" for="sem">Semester</label>
+          <select id="sem">
+            <option value="">Whole year</option>
+            <option value="1">1st semester (Aug - Dec)</option>
+            <option value="2">2nd semester (Jan - May)</option>
+            <option value="S">Summer (Jun - Jul)</option>
+          </select>
+        </div>
+        <button class="btn" id="reload" type="button">Reload data</button>
+        <button class="btn" id="printBtn" type="button">Print</button>
+        <button class="btn" id="exportBtn" type="button">Export to Excel</button>
+      </div>
+      <details class="events">
+        <summary id="eventSummary">Events counted</summary>
+        <div class="links"><a id="evAll">Select all</a><a id="evNone">Select none</a></div>
+        <div class="evlist" id="evList"></div>
+      </details>
+      <div id="msg"></div>
+    </section>
+
+    <!-- Summary tab -->
+    <section class="card" id="viewSummary">
+      <div class="printonly" id="printTitle"></div>
+      <div class="row controls">
+        <div>
+          <label class="lbl" for="who">Show</label>
+          <select id="who">
+            <option value="ALL">Everyone</option>
+            <option value="OFFICERS">Officers only</option>
+            <option value="MEMBERS">Members only</option>
+          </select>
+        </div>
+        <div>
+          <label class="lbl" for="block">Block</label>
+          <select id="block"><option value="">All blocks</option></select>
+        </div>
+        <div>
+          <label class="lbl" for="q">Search</label>
+          <input type="text" id="q" placeholder="Name" autocomplete="off">
+        </div>
+        <div>
+          <label class="lbl" for="limit">Highlight at least this many absences</label>
+          <input type="number" id="limit" min="0" max="50" value="3" style="width:90px">
+        </div>
+      </div>
+      <div class="legend">
+        <span class="m-P">&#10003;</span> on time &nbsp; <span class="m-L"><b>L</b></span> late &nbsp;
+        <span class="m-E"><b>E</b></span> excused &nbsp; <span class="m-A">&#10007;</span> absent &nbsp;|&nbsp;
+        Rate = (on time + late) / (events - excused) &nbsp;|&nbsp; <span id="sumCount"></span>
+      </div>
+      <div class="tablewrap" id="sumWrap"></div>
+    </section>
+
+    <!-- Statistics tab -->
+    <section id="viewStats" class="hidden">
+      <div class="card hidden" id="statsEmpty">No events in this term. Change the academic year or semester above, or tick more events.</div>
+      <div id="statsBody">
+        <div class="card"><div class="printonly" id="printTitle2"></div><div class="kpis" id="kpis"></div></div>
+        <div class="card"><h2>Attendance rate and lateness per event</h2><div class="chartbox"><canvas id="chRate"></canvas></div></div>
+        <div class="charts">
+          <div class="card"><h2>Who came to each event</h2><div class="chartbox"><canvas id="chStack"></canvas></div></div>
+          <div class="card"><h2>All attendance records</h2><div class="chartbox"><canvas id="chDonut"></canvas></div></div>
+          <div class="card"><h2>Attendance rate by block</h2><div class="chartbox"><canvas id="chBlock"></canvas></div></div>
+          <div class="card"><h2>Officers and members</h2><div class="chartbox"><canvas id="chWho"></canvas></div></div>
+        </div>
+        <div class="card"><h2>Needs attention (most absences)</h2><div class="tablewrap" id="attention"></div></div>
+        <div class="card"><h2>Perfect attendance</h2><div id="perfect"></div></div>
+      </div>
+    </section>
+  </main>
+
+  <div class="footer">JPSME &ndash; UCN &middot; QR Attendance System</div>
+
+  <script>
+    // Same value as in index.html
+    const API_URL = 'https://script.google.com/macros/s/AKfycbwyudP0jRC3PE5uG7UC7gZ79wnSOnIiENxyrGBmoADG5AbB4rV8ZDGZFcz9JoA-AARI/exec';
+
+    // Academic year: it starts in August. Change these months if your school year is different.
+    const AY_START_MONTH = 8;
+    const SEM1 = [8, 9, 10, 11, 12];
+    const SEM2 = [1, 2, 3, 4, 5];            // the other months (June, July) are "Summer"
+
+    const $ = function (id) { return document.getElementById(id); };
+    let DATA = null;
+    let tab = location.hash === '#stats' ? 'stats' : 'summary';
+    let started = false;
+    let charts = [];
+    let excluded = [];
+    try { excluded = JSON.parse(localStorage.getItem('jpsme_excluded_events') || '[]') || []; } catch (e) { excluded = []; }
+    const view = { ay: '', sem: '', who: 'ALL', block: '', q: '', limit: 3, sort: 'name', dir: 'asc' };
+
+    // Use the sign-in saved by the scanner page
+    let session = null;
+    try { session = localStorage.getItem('jpsme_session'); } catch (e) { /* ignore */ }
+    if (!session) location.replace('index.html');
+
+    async function api(payload) {
+      payload.session = session;
+      const res = await fetch(API_URL, { method: 'POST', body: JSON.stringify(payload) });
+      const data = await res.json();
+      if (data.session) {
+        session = data.session;
+        try { localStorage.setItem('jpsme_session', session); } catch (e) { /* ignore */ }
+      }
+      return data;
+    }
+
+    function backToSignIn() {
+      try { localStorage.removeItem('jpsme_session'); } catch (e) { /* ignore */ }
+      location.replace('index.html');
+    }
+
+    function setMsg(text, isError) {
+      $('msg').textContent = text || '';
+      $('msg').className = isError ? 'err' : '';
+    }
+
+    // ---------- terms (academic year and semester) ----------
+    function pad(n) { return (n < 10 ? '0' : '') + n; }
+
+    function termOf(dateIso) {
+      if (!dateIso) return { ay: 'nodate', sem: '' };
+      const y = parseInt(dateIso.substring(0, 4), 10);
+      const m = parseInt(dateIso.substring(5, 7), 10);
+      const startYear = m >= AY_START_MONTH ? y : y - 1;
+      const sem = SEM1.indexOf(m) !== -1 ? '1' : (SEM2.indexOf(m) !== -1 ? '2' : 'S');
+      return { ay: startYear + '-' + (startYear + 1), sem: sem };
+    }
+
+    function ayLabel(ay) { return ay === 'nodate' ? 'No date' : 'AY ' + ay; }
+    function semLabel(s) { return s === '1' ? '1st semester' : (s === '2' ? '2nd semester' : (s === 'S' ? 'Summer' : 'whole year')); }
+    function termLabel() { return (view.ay ? ayLabel(view.ay) : 'All time') + (view.sem ? ' - ' + semLabel(view.sem) : ''); }
+
+    // Events inside the chosen term (indexes into DATA.events)
+    function termIdx() {
+      const out = [];
+      DATA.events.forEach(function (ev, i) {
+        const t = termOf(ev.date);
+        if (view.ay && t.ay !== view.ay) return;
+        if (view.sem && t.sem !== view.sem) return;
+        out.push(i);
+      });
+      return out;
+    }
+
+    // Events that are counted: in the term and not unticked
+    function activeIdx() {
+      return termIdx().filter(function (i) { return excluded.indexOf(DATA.events[i].name) === -1; });
+    }
+
+    // ---------- loading ----------
+    async function load() {
+      setMsg('Loading the attendance of all events... this can take a few seconds.');
+      try {
+        const data = await api({ action: 'analytics' });
+        if (data.authError) { backToSignIn(); return; }
+        if (!data.ok) { setMsg(data.message, true); return; }
+        DATA = data;
+        setMsg(DATA.events.length ? '' : 'No events with attendance yet.');
+        setupFilters();
+        renderAll();
+      } catch (e) {
+        setMsg('Could not load the data. Check your connection.', true);
+      }
+    }
+
+    function setupFilters() {
+      const ays = [];
+      DATA.events.forEach(function (ev) {
+        const a = termOf(ev.date).ay;
+        if (ays.indexOf(a) === -1) ays.push(a);
+      });
+      const dated = ays.filter(function (a) { return a !== 'nodate'; }).sort().reverse();
+      if (ays.indexOf('nodate') !== -1) dated.push('nodate');
+
+      const sel = $('ay');
+      sel.innerHTML = '';
+      const all = document.createElement('option');
+      all.value = '';
+      all.textContent = 'All time';
+      sel.appendChild(all);
+      dated.forEach(function (a) {
+        const o = document.createElement('option');
+        o.value = a;
+        o.textContent = ayLabel(a);
+        sel.appendChild(o);
+      });
+
+      if (!started) {                                  // first time: start with the current academic year
+        const now = new Date();
+        const cur = termOf(now.getFullYear() + '-' + pad(now.getMonth() + 1) + '-01').ay;
+        view.ay = dated.indexOf(cur) !== -1 ? cur : '';
+        started = true;
+      }
+      sel.value = dated.indexOf(view.ay) !== -1 ? view.ay : '';
+      view.ay = sel.value;
+      $('sem').value = view.sem;
+
+      const blocks = [];
+      DATA.students.forEach(function (s) { if (blocks.indexOf(s.block) === -1) blocks.push(s.block); });
+      blocks.sort(function (a, b) { return a.localeCompare(b, undefined, { numeric: true, sensitivity: 'base' }); });
+      const bs = $('block');
+      bs.innerHTML = '<option value="">All blocks</option>';
+      blocks.forEach(function (b) {
+        const o = document.createElement('option');
+        o.value = b;
+        o.textContent = b;
+        bs.appendChild(o);
+      });
+      bs.value = blocks.indexOf(view.block) !== -1 ? view.block : '';
+      view.block = bs.value;
+    }
+
+    function renderEventList() {
+      const idx = termIdx();
+      const list = $('evList');
+      list.innerHTML = '';
+      idx.forEach(function (i) {
+        const ev = DATA.events[i];
+        const lab = document.createElement('label');
+        const cb = document.createElement('input');
+        cb.type = 'checkbox';
+        cb.checked = excluded.indexOf(ev.name) === -1;
+        cb.onchange = function () {
+          const at = excluded.indexOf(ev.name);
+          if (cb.checked && at !== -1) excluded.splice(at, 1);
+          if (!cb.checked && at === -1) excluded.push(ev.name);
+          try { localStorage.setItem('jpsme_excluded_events', JSON.stringify(excluded)); } catch (e) { /* ignore */ }
+          renderMain();
+        };
+        lab.appendChild(cb);
+        lab.appendChild(document.createTextNode(' ' + ev.title + ' '));
+        const small = document.createElement('small');
+        small.textContent = (ev.date ? ev.date : 'no date') + (ev.archived ? ' - archived' : '');
+        lab.appendChild(small);
+        list.appendChild(lab);
+      });
+      $('eventSummary').textContent = 'Events counted: ' + activeIdx().length + ' of ' + idx.length +
+        ' in this term (untick the ones that do not count, for example tests)';
+    }
+
+    function setAllEvents(on) {
+      termIdx().forEach(function (i) {
+        const name = DATA.events[i].name;
+        const at = excluded.indexOf(name);
+        if (on && at !== -1) excluded.splice(at, 1);
+        if (!on && at === -1) excluded.push(name);
+      });
+      try { localStorage.setItem('jpsme_excluded_events', JSON.stringify(excluded)); } catch (e) { /* ignore */ }
+      renderEventList();
+      renderMain();
+    }
+
+    // ---------- numbers ----------
+    function norm(text) { return String(text || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase(); }
+    function pct(x) { return x === null ? '-' : (Math.round(x * 1000) / 10) + '%'; }
+    function pct1(x) { return x === null ? null : Math.round(x * 1000) / 10; }
+
+    // One entry per student: counts and one mark per counted event
+    function studentRows(idx) {
+      return DATA.students.map(function (s) {
+        let p = 0, l = 0, e = 0, a = 0;
+        const cells = idx.map(function (i) {
+          const c = s.marks.charAt(i);
+          if (c === 'P') p++; else if (c === 'L') l++; else if (c === 'E') e++; else a++;
+          return c;
+        });
+        const required = idx.length - e;
+        return { s: s, p: p, l: l, e: e, a: a, cells: cells, rate: required > 0 ? (p + l) / required : null };
+      });
+    }
+
+    // One entry per counted event: how many came, were late, excused, absent
+    function eventStats(idx) {
+      return idx.map(function (i) {
+        let p = 0, l = 0, e = 0, a = 0;
+        DATA.students.forEach(function (s) {
+          const c = s.marks.charAt(i);
+          if (c === 'P') p++; else if (c === 'L') l++; else if (c === 'E') e++; else a++;
+        });
+        const required = p + l + a;
+        return { ev: DATA.events[i], p: p, l: l, e: e, a: a, rate: required > 0 ? (p + l) / required : null };
+      });
+    }
+
+    // ---------- summary tab ----------
+    function filteredRows(idx) {
+      const q = norm(view.q);
+      let rows = studentRows(idx).filter(function (r) {
+        if (view.who === 'OFFICERS' && !r.s.officer) return false;
+        if (view.who === 'MEMBERS' && r.s.officer) return false;
+        if (view.block && r.s.block !== view.block) return false;
+        if (q && norm(r.s.name + ' ' + r.s.block).indexOf(q) === -1) return false;
+        return true;
+      });
+      const dir = view.dir === 'desc' ? -1 : 1;
+      rows.sort(function (x, y) {
+        let d = 0;
+        if (view.sort === 'name') d = x.s.name.localeCompare(y.s.name);
+        else if (view.sort === 'block') d = x.s.block.localeCompare(y.s.block, undefined, { numeric: true, sensitivity: 'base' }) || x.s.name.localeCompare(y.s.name);
+        else if (view.sort === 'rate') d = (x.rate === null ? -1 : x.rate) - (y.rate === null ? -1 : y.rate);
+        else d = x[view.sort] - y[view.sort];
+        return d * dir;
+      });
+      return rows;
+    }
+
+    function clickSort(key) {
+      if (view.sort === key) view.dir = view.dir === 'asc' ? 'desc' : 'asc';
+      else { view.sort = key; view.dir = key === 'a' || key === 'l' ? 'desc' : 'asc'; }
+      renderSummary();
+    }
+
+    const MARK = { P: '\u2713', L: 'L', E: 'E', A: '\u2717' };
+    const WORD = { P: 'Present', L: 'Late', E: 'Excused', A: 'Absent' };
+
+    function renderSummary() {
+      const idx = activeIdx();
+      const wrap = $('sumWrap');
+      wrap.innerHTML = '';
+      $('printTitle').textContent = 'Attendance summary - ' + termLabel();
+      if (idx.length === 0) {
+        $('sumCount').textContent = '';
+        wrap.textContent = 'No events in this term. Change the academic year or semester above, or tick more events.';
+        return;
+      }
+      const rows = filteredRows(idx);
+      const flagged = rows.filter(function (r) { return view.limit > 0 && r.a >= view.limit; }).length;
+      $('sumCount').textContent = rows.length + ' student(s), ' + idx.length + ' event(s)' +
+        (view.limit > 0 ? ', ' + flagged + ' with ' + view.limit + ' or more absences' : '');
+
+      const table = document.createElement('table');
+      const hr = document.createElement('tr');
+      const th = function (label, key, cls) {
+        const h = document.createElement('th');
+        h.className = cls || '';
+        h.textContent = label + (key && view.sort === key ? (view.dir === 'asc' ? ' \u25B2' : ' \u25BC') : '');
+        if (key) { h.className += ' sortable'; h.onclick = function () { clickSort(key); }; }
+        hr.appendChild(h);
+      };
+      th('#', null, 'num');
+      th('Name', 'name');
+      th('Block', 'block');
+      idx.forEach(function (i) {
+        const ev = DATA.events[i];
+        const h = document.createElement('th');
+        h.className = 'ev';
+        h.title = ev.title + (ev.date ? ' (' + ev.date + ')' : '');
+        const d = document.createElement('div');
+        d.className = 'vt';
+        d.textContent = ev.title;
+        h.appendChild(d);
+        hr.appendChild(h);
+      });
+      th('On time', 'p');
+      th('Late', 'l');
+      th('Excused', 'e');
+      th('Absent', 'a');
+      th('Rate', 'rate');
+      const thead = document.createElement('thead');
+      thead.appendChild(hr);
+      table.appendChild(thead);
+
+      const body = document.createElement('tbody');
+      rows.forEach(function (r, n) {
+        const tr = document.createElement('tr');
+        if (view.limit > 0 && r.a >= view.limit) tr.className = 'flag';
+        const td = function (text, cls) {
+          const c = document.createElement('td');
+          if (cls) c.className = cls;
+          c.textContent = text;
+          tr.appendChild(c);
+          return c;
+        };
+        td(String(n + 1), 'num');
+        const nameCell = td(r.s.name);
+        if (r.s.officer && r.s.position) {
+          const pos = document.createElement('span');
+          pos.className = 'pos';
+          pos.textContent = r.s.position;
+          nameCell.appendChild(pos);
+        }
+        td(r.s.block);
+        r.cells.forEach(function (c) { td(MARK[c], 'mark m-' + c); });
+        td(String(r.p), 'n');
+        td(String(r.l), 'n');
+        td(String(r.e), 'n');
+        td(String(r.a), 'n na');
+        td(pct(r.rate), 'n');
+        body.appendChild(tr);
+      });
+      table.appendChild(body);
+      wrap.appendChild(table);
+    }
+
+    // ---------- export to Excel ----------
+    function exportExcel() {
+      if (!DATA) return;
+      if (typeof XLSX === 'undefined') { setMsg('The Excel library did not load. Check your connection and try again.', true); return; }
+      const idx = activeIdx();
+      if (idx.length === 0) { setMsg('There are no events to export in this term.', true); return; }
+
+      const rows = filteredRows(idx);
+      const head = ['Name', 'Block', 'Position'].concat(idx.map(function (i) {
+        const ev = DATA.events[i];
+        return ev.title + (ev.date ? ' (' + ev.date + ')' : '');
+      })).concat(['On time', 'Late', 'Excused', 'Absent', 'Attendance rate']);
+      const body = rows.map(function (r) {
+        return [r.s.name, r.s.block, r.s.position || ''].concat(r.cells.map(function (c) { return WORD[c]; }))
+          .concat([r.p, r.l, r.e, r.a, r.rate === null ? '' : pct(r.rate)]);
+      });
+
+      const evHead = ['Event', 'Date', 'On time', 'Late', 'Excused', 'Absent', 'Attendance rate'];
+      const evBody = eventStats(idx).map(function (x) {
+        return [x.ev.title, x.ev.date || '', x.p, x.l, x.e, x.a, x.rate === null ? '' : pct(x.rate)];
+      });
+
+      const wb = XLSX.utils.book_new();
+      XLSX.utils.book_append_sheet(wb, XLSX.utils.aoa_to_sheet([head].concat(body)), 'Summary');
+      XLSX.utils.book_append_sheet(wb, XLSX.utils.aoa_to_sheet([evHead].concat(evBody)), 'Events');
+      XLSX.writeFile(wb, ('JPSME Attendance Summary - ' + termLabel()).replace(/[\\\/:*?"<>|]/g, '-') + '.xlsx');
+    }
+
+    // ---------- statistics tab ----------
+    const COLORS = { P: '#2e9e48', L: '#d9a400', E: '#2f6fd0', A: '#c62828', main: '#701b2b' };
+
+    function kpi(label, value, note) {
+      const d = document.createElement('div');
+      d.className = 'kpi';
+      const s = document.createElement('span');
+      s.textContent = label;
+      const b = document.createElement('b');
+      b.textContent = value;
+      d.appendChild(s);
+      d.appendChild(b);
+      if (note) {
+        const small = document.createElement('small');
+        small.textContent = note;
+        d.appendChild(small);
+      }
+      $('kpis').appendChild(d);
+    }
+
+    function drawChart(id, config) {
+      charts.push(new Chart($(id), config));
+    }
+
+    function shortTitle(t) { return t.length > 22 ? t.substring(0, 21) + '\u2026' : t; }
+
+    function renderStats() {
+      charts.forEach(function (c) { c.destroy(); });
+      charts = [];
+      const idx = activeIdx();
+      $('statsEmpty').classList.toggle('hidden', idx.length > 0);
+      $('statsBody').classList.toggle('hidden', idx.length === 0);
+      if (idx.length === 0) return;
+      if (typeof Chart === 'undefined') { setMsg('The chart library did not load. Check your connection and reload.', true); return; }
+
+      const rows = studentRows(idx);
+      const evs = eventStats(idx);
+      $('printTitle2').textContent = 'Attendance statistics - ' + termLabel();
+
+      let tp = 0, tl = 0, te = 0, ta = 0;
+      rows.forEach(function (r) { tp += r.p; tl += r.l; te += r.e; ta += r.a; });
+      const attended = tp + tl;
+      const overall = attended + ta > 0 ? attended / (attended + ta) : null;
+      const lateShare = attended > 0 ? tl / attended : null;
+      const perfect = rows.filter(function (r) { return r.a === 0 && (r.p + r.l) > 0; });
+      const flagged = rows.filter(function (r) { return view.limit > 0 && r.a >= view.limit; });
+      const rated = evs.filter(function (e) { return e.rate !== null; });
+      rated.sort(function (a, b) { return b.rate - a.rate; });
+
+      $('kpis').innerHTML = '';
+      kpi('Events counted', String(idx.length), termLabel());
+      kpi('Average attendance rate', pct(overall), 'on time + late, excused not counted');
+      kpi('Late share', pct(lateShare), 'of those who attended');
+      kpi('Perfect attendance', String(perfect.length), 'students who never missed');
+      kpi('Needs attention', String(flagged.length), view.limit > 0 ? view.limit + ' or more absences' : 'set a limit in the Summary tab');
+      if (rated.length) {
+        kpi('Best attended event', pct(rated[0].rate), rated[0].ev.title);
+        kpi('Least attended event', pct(rated[rated.length - 1].rate), rated[rated.length - 1].ev.title);
+      }
+
+      const labels = evs.map(function (e) { return shortTitle(e.ev.title); });
+      const scaleY = { min: 0, max: 100, ticks: { callback: function (v) { return v + '%'; } } };
+      const base = { responsive: true, maintainAspectRatio: false };
+
+      // 1. Line: rate and lateness per event
+      drawChart('chRate', {
+        type: 'line',
+        data: {
+          labels: labels,
+          datasets: [
+            { label: 'Attendance rate (%)', data: evs.map(function (e) { return pct1(e.rate); }),
+              borderColor: COLORS.main, backgroundColor: COLORS.main + '33', fill: true, tension: 0.25 },
+            { label: 'Late (% of those who came)', data: evs.map(function (e) { return (e.p + e.l) ? pct1(e.l / (e.p + e.l)) : null; }),
+              borderColor: COLORS.L, backgroundColor: COLORS.L + '33', tension: 0.25 }
+          ]
+        },
+        options: Object.assign({}, base, { scales: { y: scaleY } })
+      });
+
+      // 2. Stacked bars: counts per event
+      drawChart('chStack', {
+        type: 'bar',
+        data: {
+          labels: labels,
+          datasets: [
+            { label: 'On time', data: evs.map(function (e) { return e.p; }), backgroundColor: COLORS.P },
+            { label: 'Late', data: evs.map(function (e) { return e.l; }), backgroundColor: COLORS.L },
+            { label: 'Excused', data: evs.map(function (e) { return e.e; }), backgroundColor: COLORS.E },
+            { label: 'Absent', data: evs.map(function (e) { return e.a; }), backgroundColor: COLORS.A }
+          ]
+        },
+        options: Object.assign({}, base, { scales: { x: { stacked: true }, y: { stacked: true } } })
+      });
+
+      // 3. Donut: all records
+      drawChart('chDonut', {
+        type: 'doughnut',
+        data: {
+          labels: ['On time', 'Late', 'Excused', 'Absent'],
+          datasets: [{ data: [tp, tl, te, ta], backgroundColor: [COLORS.P, COLORS.L, COLORS.E, COLORS.A] }]
+        },
+        options: base
+      });
+
+      // 4. Bars: rate by block
+      const byBlock = {};
+      rows.forEach(function (r) {
+        const b = byBlock[r.s.block] || (byBlock[r.s.block] = { att: 0, abs: 0 });
+        b.att += r.p + r.l;
+        b.abs += r.a;
+      });
+      const blockNames = Object.keys(byBlock).sort(function (a, b) { return a.localeCompare(b, undefined, { numeric: true, sensitivity: 'base' }); });
+      drawChart('chBlock', {
+        type: 'bar',
+        data: {
+          labels: blockNames,
+          datasets: [{ label: 'Attendance rate (%)',
+            data: blockNames.map(function (b) { const x = byBlock[b]; return x.att + x.abs ? pct1(x.att / (x.att + x.abs)) : null; }),
+            backgroundColor: COLORS.main }]
+        },
+        options: Object.assign({}, base, { scales: { y: scaleY } })
+      });
+
+      // 5. Bars: officers and members
+      const grp = { Officers: { att: 0, abs: 0 }, Members: { att: 0, abs: 0 } };
+      rows.forEach(function (r) {
+        const g = r.s.officer ? grp.Officers : grp.Members;
+        g.att += r.p + r.l;
+        g.abs += r.a;
+      });
+      drawChart('chWho', {
+        type: 'bar',
+        data: {
+          labels: ['Officers', 'Members'],
+          datasets: [{ label: 'Attendance rate (%)',
+            data: ['Officers', 'Members'].map(function (k) { const x = grp[k]; return x.att + x.abs ? pct1(x.att / (x.att + x.abs)) : null; }),
+            backgroundColor: [COLORS.main, '#8b2639aa'] }]
+        },
+        options: Object.assign({}, base, { scales: { y: scaleY } })
+      });
+
+      // Needs attention
+      const worst = rows.filter(function (r) { return r.a > 0; })
+        .sort(function (x, y) { return y.a - x.a || x.s.name.localeCompare(y.s.name); }).slice(0, 10);
+      const wrap = $('attention');
+      wrap.innerHTML = '';
+      if (worst.length === 0) {
+        wrap.textContent = 'Nobody was absent.';
+      } else {
+        const t = document.createElement('table');
+        t.innerHTML = '<thead><tr><th>Name</th><th>Block</th><th>Absent</th><th>Late</th><th>Rate</th></tr></thead>';
+        const b = document.createElement('tbody');
+        worst.forEach(function (r) {
+          const tr = document.createElement('tr');
+          [r.s.name, r.s.block, String(r.a), String(r.l), pct(r.rate)].forEach(function (text) {
+            const c = document.createElement('td');
+            c.textContent = text;
+            tr.appendChild(c);
+          });
+          b.appendChild(tr);
+        });
+        t.appendChild(b);
+        wrap.appendChild(t);
+      }
+
+      // Perfect attendance
+      const names = perfect.map(function (r) { return r.s.name; }).sort();
+      $('perfect').textContent = names.length === 0
+        ? 'Nobody attended every event in this term.'
+        : names.length + ' student(s): ' + names.slice(0, 30).join('; ') + (names.length > 30 ? '; and ' + (names.length - 30) + ' more' : '');
+    }
+
+    // ---------- page ----------
+    function renderMain() {
+      renderEventList();
+      if (tab === 'summary') renderSummary(); else renderStats();
+    }
+
+    function renderAll() { renderMain(); }
+
+    function showTab(name) {
+      tab = name;
+      $('tabSummary').classList.toggle('on', name === 'summary');
+      $('tabStats').classList.toggle('on', name === 'stats');
+      $('viewSummary').classList.toggle('hidden', name !== 'summary');
+      $('viewStats').classList.toggle('hidden', name !== 'stats');
+      $('exportBtn').classList.toggle('hidden', name !== 'summary');
+      history.replaceState(null, '', location.pathname + '#' + name);
+      if (DATA) renderMain();
+    }
+
+    $('tabSummary').onclick = function () { showTab('summary'); };
+    $('tabStats').onclick = function () { showTab('stats'); };
+    $('ay').onchange = function () { view.ay = $('ay').value; renderMain(); };
+    $('sem').onchange = function () { view.sem = $('sem').value; renderMain(); };
+    $('who').onchange = function () { view.who = $('who').value; renderSummary(); };
+    $('block').onchange = function () { view.block = $('block').value; renderSummary(); };
+    $('q').oninput = function () { view.q = $('q').value; renderSummary(); };
+    $('limit').oninput = function () { view.limit = Math.max(0, parseInt($('limit').value, 10) || 0); renderMain(); };
+    $('reload').onclick = function () { load(); };
+    $('exportBtn').onclick = exportExcel;
+    $('printBtn').onclick = function () { window.print(); };
+    $('evAll').onclick = function () { setAllEvents(true); };
+    $('evNone').onclick = function () { setAllEvents(false); };
+
+    showTab(tab);
+    load();
+  </script>
+</body>
+</html>
