@@ -152,6 +152,18 @@
 
     <!-- Statistics tab -->
     <section id="viewStats" class="hidden">
+      <div class="card controls">
+        <div class="row">
+          <div>
+            <label class="lbl" for="whoStats">Population</label>
+            <select id="whoStats">
+              <option value="ALL">Whole population (everyone)</option>
+              <option value="OFFICERS">Officers only</option>
+              <option value="MEMBERS">Members only</option>
+            </select>
+          </div>
+        </div>
+      </div>
       <div class="card hidden" id="statsEmpty">No events in this term. Change the academic year or semester above, or tick more events.</div>
       <div id="statsBody">
         <div class="card"><div class="printonly" id="printTitle2"></div><div class="kpis" id="kpis"></div></div>
@@ -160,7 +172,7 @@
           <div class="card"><h2>Who came to each event</h2><div class="chartbox"><canvas id="chStack"></canvas></div></div>
           <div class="card"><h2>All attendance records</h2><div class="chartbox"><canvas id="chDonut"></canvas></div></div>
           <div class="card"><h2>Attendance rate by block</h2><div class="chartbox"><canvas id="chBlock"></canvas></div></div>
-          <div class="card"><h2>Officers and members</h2><div class="chartbox"><canvas id="chWho"></canvas></div></div>
+          <div class="card" id="cardWho"><h2>Officers and members</h2><div class="chartbox"><canvas id="chWho"></canvas></div></div>
         </div>
         <div class="card"><h2>Needs attention (most absences)</h2><div class="tablewrap" id="attention"></div></div>
         <div class="card"><h2>Perfect attendance</h2><div id="perfect"></div></div>
@@ -369,11 +381,18 @@
       });
     }
 
+    // Is this student in the chosen population?
+    function inScope(s) {
+      return view.who === 'ALL' || (view.who === 'OFFICERS' ? s.officer : !s.officer);
+    }
+
     // One entry per counted event: how many came, were late, excused, absent
+    // One entry per counted event: how many came, were late, excused, absent (in the chosen population)
     function eventStats(idx) {
       return idx.map(function (i) {
         let p = 0, l = 0, e = 0, a = 0;
         DATA.students.forEach(function (s) {
+          if (!inScope(s)) return;
           const c = s.marks.charAt(i);
           if (c === 'P') p++; else if (c === 'L') l++; else if (c === 'E') e++; else a++;
         });
@@ -555,9 +574,12 @@
       if (idx.length === 0) return;
       if (typeof Chart === 'undefined') { setMsg('The chart library did not load. Check your connection and reload.', true); return; }
 
-      const rows = studentRows(idx);
+      const rows = studentRows(idx).filter(function (r) { return inScope(r.s); });
       const evs = eventStats(idx);
-      $('printTitle2').textContent = 'Attendance statistics - ' + termLabel();
+      const popLabel = view.who === 'OFFICERS' ? 'officers only' : (view.who === 'MEMBERS' ? 'members only' : 'whole population');
+      $('printTitle2').textContent = 'Attendance statistics - ' + termLabel() + ' - ' + popLabel;
+      $('cardWho').classList.toggle('hidden', view.who !== 'ALL');     // officers vs members only makes sense for everyone
+      
 
       let tp = 0, tl = 0, te = 0, ta = 0;
       rows.forEach(function (r) { tp += r.p; tl += r.l; te += r.e; ta += r.a; });
@@ -571,6 +593,7 @@
 
       $('kpis').innerHTML = '';
       kpi('Events counted', String(idx.length), termLabel());
+      kpi('Students counted', String(rows.length), popLabel);
       kpi('Average attendance rate', pct(overall), 'on time + late, excused not counted');
       kpi('Late share', pct(lateShare), 'of those who attended');
       kpi('Perfect attendance', String(perfect.length), 'students who never missed');
@@ -715,7 +738,8 @@
     $('tabStats').onclick = function () { showTab('stats'); };
     $('ay').onchange = function () { view.ay = $('ay').value; renderMain(); };
     $('sem').onchange = function () { view.sem = $('sem').value; renderMain(); };
-    $('who').onchange = function () { view.who = $('who').value; renderSummary(); };
+    $('who').onchange = function () { view.who = $('who').value; $('whoStats').value = view.who; renderMain(); };
+    $('whoStats').onchange = function () { view.who = $('whoStats').value; $('who').value = view.who; renderMain(); };
     $('block').onchange = function () { view.block = $('block').value; renderSummary(); };
     $('q').oninput = function () { view.q = $('q').value; renderSummary(); };
     $('limit').oninput = function () { view.limit = Math.max(0, parseInt($('limit').value, 10) || 0); renderMain(); };
