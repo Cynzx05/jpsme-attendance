@@ -374,8 +374,8 @@
       DUPLICATE:    { cls: 'warn', title: 'DUPLICATE SCAN',    buzz: [80, 60, 80], sound: 'warn' },
       COMPLETED:    { cls: 'warn', title: 'ALREADY COMPLETED', buzz: [80, 60, 80], sound: 'warn' },
       UNREGISTERED: { cls: 'bad',  title: 'NOT REGISTERED',    buzz: [400],        sound: 'bad' },
-      ERROR:        { cls: 'bad',  title: 'ERROR',             buzz: [400],        sound: 'bad' }
       CLOSED:       { cls: 'bad',  title: 'EVENT CLOSED',      buzz: [400],        sound: 'bad' },
+      ERROR:        { cls: 'bad',  title: 'ERROR',             buzz: [400],        sound: 'bad' }
     };
 
     $('today').textContent = new Intl.DateTimeFormat('en-PH', { dateStyle: 'full', timeZone: 'Asia/Manila' }).format(new Date());
