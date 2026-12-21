@@ -562,11 +562,16 @@
 
     async function refreshStats() {
       if (!selectedEvent) return;
+      const eventName = selectedEvent;
       try {
-        const data = await api({ action: 'stats', event: selectedEvent });
+        const data = await api({ action: 'stats', event: eventName }, true);
+        if (eventName !== selectedEvent) return;            // another event was chosen meanwhile
         if (data.ok) setStats(data.stats);
         else if (data.authError) handleAuthProblem(data);
-      } catch (e) { /* the numbers will update on the next scan */ }
+        else $('timing').textContent = 'Could not load the numbers: ' + data.message;
+      } catch (e) {
+        $('timing').textContent = 'Could not load the numbers. Check your connection.';
+      }
     }
 
     function setStats(s) {
@@ -1387,7 +1392,8 @@
         lifeMsg('Network problem. Please try again.', false);
       }
     };
-
+    // Keep the numbers fresh (other officers may be scanning too)
+    setInterval(function () { if (!document.hidden && selectedEvent && !busy) refreshStats(); }, 30000);
     
   </script>
 </body>
