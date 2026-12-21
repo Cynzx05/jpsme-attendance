@@ -256,12 +256,8 @@
             <div class="stat"><span>Inside</span><b id="sInside">-</b></div>
             <div class="stat"><span>Completed</span><b id="sDone">-</b></div>
           </div>
-          <a class="btn secondary" id="viewList" href="attendees.html"
-             style="display:block; text-align:center; text-decoration:none; margin-top:12px;">View attendees list</a>
-          <a class="btn secondary" href="summary.html#summary"
-             style="display:block; text-align:center; text-decoration:none; margin-top:8px;">Attendance summary</a>
-          <a class="btn secondary" href="summary.html#stats"
-             style="display:block; text-align:center; text-decoration:none; margin-top:8px;">Statistics (charts)</a>
+          <a class="btn secondary" id="viewList" href="summary.html"
+             style="display:block; text-align:center; text-decoration:none; margin-top:12px;">Attendance summary</a>
           <div class="recent-head"><h2>Recent scans</h2></div>
           <div class="recent-empty" id="recentEmpty">No scans yet.</div>
           <ol id="recent"></ol>
@@ -1116,7 +1112,7 @@
       if (!link) return;   // does nothing if the button is not in the page
       link.onclick = function (e) {
         e.preventDefault();
-        location.href = 'attendees.html' + (selectedEvent ? '#' + encodeURIComponent(selectedEvent) : '');
+        location.href = 'summary.html#attendees' + (selectedEvent ? '/' + encodeURIComponent(selectedEvent) : '');
       };
     })();
 
