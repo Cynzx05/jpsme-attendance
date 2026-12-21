@@ -4,6 +4,13 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>JPSME Attendees</title>
+  <script>
+    // Show any script error on the page, so the page never silently gets stuck
+    window.addEventListener('error', function (e) {
+      var m = document.getElementById('msg');
+      if (m) { m.textContent = 'Page error: ' + e.message + (e.lineno ? ' (line ' + e.lineno + ')' : ''); m.className = 'err'; }
+    });
+  </script>
   <script src="https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js"></script>
   <style>
     :root { --deep: #4e101d; --maroon: #701b2b; --wine: #8b2639; --ink: #242124; --muted: #706b6d; --line: #dedbdd; }
@@ -115,6 +122,7 @@
 
       <div id="summary"></div>
       <div id="msg"></div>
+
       <div class="startrow" style="margin-top:14px;">
         <div>
           <label class="lbl" for="allFilter">Show in all lists</label>
@@ -130,6 +138,7 @@
         <button class="btn" id="exportBtn" type="button">Export to Excel</button>
       </div>
     </section>
+
     <div class="printonly" id="printTitle"></div>
     <div id="groups"></div>
   </main>
@@ -147,18 +156,29 @@
     let saveTimer = null;
     let settingsBusy = false;    // true while an admin is typing or a save is in progress
     let settingsEvent = '';
-    const groupState = {};   // each list remembers its own filter and sorting
-    const redraws = [];      // one redraw function per list
+    const groupState = {};       // each list remembers its own filter, sorting and open/closed state
+    const redraws = [];          // one redraw function per list
 
-    // Use the sign-in saved by the homepage (works in any tab, and lasts 30 days)
+    // Use the sign-in saved by the scanner page (works in any tab, and lasts 30 days)
     let session = null;
     try { session = localStorage.getItem('jpsme_session'); } catch (e) { /* ignore */ }
     if (!session) location.replace('index.html');
 
     async function api(payload) {
       payload.session = session;
-      const res = await fetch(API_URL, { method: 'POST', body: JSON.stringify(payload) });
-      const data = await res.json();
+      const controller = window.AbortController ? new AbortController() : null;
+      const timer = controller ? setTimeout(function () { controller.abort(); }, 45000) : null;
+      let data;
+      try {
+        const res = await fetch(API_URL, {
+          method: 'POST',
+          body: JSON.stringify(payload),
+          signal: controller ? controller.signal : undefined
+        });
+        data = await res.json();
+      } finally {
+        if (timer) clearTimeout(timer);
+      }
       if (data.session) {
         session = data.session;
         try { localStorage.setItem('jpsme_session', session); } catch (e) { /* ignore */ }
@@ -174,6 +194,17 @@
     function setMsg(text, isError) {
       $('msg').textContent = text || '';
       $('msg').className = isError ? 'err' : '';
+    }
+
+    // Remember the selected event on this page
+    function savedEvent() {
+      try { return localStorage.getItem('jpsme_att_event') || ''; } catch (e) { return ''; }
+    }
+    function rememberEvent(name) {
+      try { localStorage.setItem('jpsme_att_event', name || ''); } catch (e) { /* ignore */ }
+    }
+    function hashEvent() {
+      try { return decodeURIComponent(location.hash.slice(1)); } catch (e) { return ''; }
     }
 
     // ---------- time helpers ----------
@@ -270,13 +301,12 @@
         setEditable();
 
         const select = $('event');
-        const keep = select.value || decodeURIComponent(location.hash.slice(1)) || savedEvent();
+        const keep = select.value || hashEvent() || savedEvent();
         select.innerHTML = '';
         const first = document.createElement('option');
         first.value = '';
         first.textContent = data.events.length ? '- Select an event -' : '- No events found -';
         select.appendChild(first);
-        data.events.forEach(function (ev) {
         data.events.forEach(function (ev) {
           const o = document.createElement('option');
           o.value = ev.name;
@@ -298,7 +328,7 @@
         select.value = data.events.concat(archived).some(function (ev) { return ev.name === keep; }) ? keep : '';
         if (select.value) loadAttendees();
       } catch (e) {
-        setMsg('Could not reach the server. Check your connection.', true);
+        setMsg('Could not reach the server. Check your connection and press Refresh.', true);
       }
     }
 
@@ -321,7 +351,7 @@
         applySettings(data.settings);
         render(data);
       } catch (e) {
-        setMsg('Could not load the attendees. Check your connection.', true);
+        setMsg('Could not load the attendees. Check your connection and press Refresh.', true);
       }
     }
 
@@ -363,30 +393,6 @@
       return hit ? hit.ref : null;
     }
 
-    async function changeExcuse(r, remove) {
-      const ask = remove
-        ? 'Reason for removing the excuse of ' + r.name + ':'
-        : 'Reason for excusing ' + r.name + ' (it is shown in the reports):';
-      const reason = prompt(ask);
-      if (reason === null) return;
-      if (reason.trim().length < 3) { alert('Please type a reason (at least 3 characters).'); return; }
-
-      setMsg('Working...');
-      try {
-        const ref = await findRef(r);
-        if (!ref) { setMsg('Could not find this student. Please try again.', true); return; }
-        const data = await api({ action: 'correct', event: $('event').value, ref: ref,
-                                 correction: remove ? 'REMOVE_EXCUSED' : 'MARK_EXCUSED', reason: reason.trim() });
-        if (data.authError) { backToSignIn(); return; }
-        if (!data.ok) { setMsg(data.message, true); return; }
-        applyExcuseLocally(r, !remove, reason.trim());     // change this student only; nothing else on the page changes
-        rerender();
-        setMsg(data.message);
-      } catch (e) {
-        setMsg('Could not save. Check your connection and try again.', true);
-      }
-    }
-
     // After an excuse is saved: change that student in the lists already on the page (no reload)
     function applyExcuseLocally(r, makeExcused, reason) {
       if (!lastData) return;
@@ -410,12 +416,28 @@
       window.scrollTo(0, y);
     }
 
-    // Remember the selected event on this page too
-    function savedEvent() {
-      try { return localStorage.getItem('jpsme_att_event') || ''; } catch (e) { return ''; }
-    }
-    function rememberEvent(name) {
-      try { localStorage.setItem('jpsme_att_event', name || ''); } catch (e) { /* ignore */ }
+    async function changeExcuse(r, remove) {
+      const ask = remove
+        ? 'Reason for removing the excuse of ' + r.name + ':'
+        : 'Reason for excusing ' + r.name + ' (it is shown in the reports):';
+      const reason = prompt(ask);
+      if (reason === null) return;
+      if (reason.trim().length < 3) { alert('Please type a reason (at least 3 characters).'); return; }
+
+      setMsg('Working...');
+      try {
+        const ref = await findRef(r);
+        if (!ref) { setMsg('Could not find this student. Please try again.', true); return; }
+        const data = await api({ action: 'correct', event: $('event').value, ref: ref,
+                                 correction: remove ? 'REMOVE_EXCUSED' : 'MARK_EXCUSED', reason: reason.trim() });
+        if (data.authError) { backToSignIn(); return; }
+        if (!data.ok) { setMsg(data.message, true); return; }
+        applyExcuseLocally(r, !remove, reason.trim());     // change this student only; nothing else on the page changes
+        rerender();
+        setMsg(data.message);
+      } catch (e) {
+        setMsg('Could not save. Check your connection and try again.', true);
+      }
     }
 
     // ---------- one list (OFFICERS or a block) ----------
@@ -648,7 +670,7 @@
       history.replaceState(null, '', location.pathname + ($('event').value ? '#' + encodeURIComponent($('event').value) : ''));
       loadAttendees();
     };
-    $('refresh').onclick = function () { loadEvents(); };
+    $('refresh').onclick = function () { setMsg('Loading events...'); loadEvents(); };
 
     // Finish saving the previous event's settings before another event is shown
     $('event').addEventListener('change', function () {
@@ -714,6 +736,7 @@
       XLSX.writeFile(wb, title.replace(/[\\\/:*?"<>|]/g, '-') + ' - attendees.xlsx');
     }
     $('exportBtn').onclick = exportAttendees;
+
     setEditable();
     loadEvents();
   </script>
