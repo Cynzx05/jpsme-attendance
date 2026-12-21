@@ -4,6 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>JPSME Attendees</title>
+  <script src="https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js"></script>
   <style>
     :root { --deep: #4e101d; --maroon: #701b2b; --wine: #8b2639; --ink: #242124; --muted: #706b6d; --line: #dedbdd; }
     * { box-sizing: border-box; }
@@ -57,6 +58,18 @@
     .mini { border: 1px solid var(--line); background: #fff; border-radius: 7px; padding: 3px 9px; font-size: 12px; font-weight: 700; cursor: pointer; color: #000; }
     .mini:hover { border-color: var(--wine); }
     .footer { text-align: center; color: #95868a; font-size: 11px; padding: 20px 10px; }
+    .printonly { display: none; }
+    @media print {
+      .topbar, .footer, .toolbar, .startrow, #msg, .evrow, .mini, .back { display: none !important; }
+      .printonly { display: block !important; font-weight: 700; margin: 0 0 8px; }
+      body { background: #fff; }
+      .shell { max-width: none; margin: 0; padding: 0; }
+      .card { box-shadow: none; padding: 6px 0; }
+      details { box-shadow: none; border: 1px solid #999; page-break-inside: auto; }
+      .tablewrap { overflow: visible; }
+      th, td { padding: 4px 8px; font-size: 12px; }
+      tr { page-break-inside: avoid; }
+    }
   </style>
 </head>
 <body>
@@ -102,8 +115,22 @@
 
       <div id="summary"></div>
       <div id="msg"></div>
+      <div class="startrow" style="margin-top:14px;">
+        <div>
+          <label class="lbl" for="allFilter">Show in all lists</label>
+          <select id="allFilter">
+            <option value="">(each list has its own)</option>
+            <option value="present">Present only</option>
+            <option value="absent">Absent only</option>
+            <option value="excused">Excused only</option>
+            <option value="all">Everyone</option>
+          </select>
+        </div>
+        <button class="btn" id="printBtn" type="button">Print</button>
+        <button class="btn" id="exportBtn" type="button">Export to Excel</button>
+      </div>
     </section>
-
+    <div class="printonly" id="printTitle"></div>
     <div id="groups"></div>
   </main>
 
@@ -647,7 +674,46 @@
     }
     setInterval(pollSettings, 20000);
     document.addEventListener('visibilitychange', function () { if (!document.hidden) pollSettings(); });
-    
+
+    // ---------- the same filter in every list, print, export to Excel ----------
+    $('allFilter').onchange = function () {
+      const v = $('allFilter').value;
+      if (!v || !lastData) return;
+      Object.keys(groupState).forEach(function (k) { groupState[k].status = v; });
+      render(lastData);
+    };
+
+    $('printBtn').onclick = function () {
+      const opt = $('event').selectedOptions[0];
+      $('printTitle').textContent = (opt && opt.value ? opt.textContent.replace(/ \(closed\)$/, '') : '') + ' - ' + $('summary').textContent;
+      document.querySelectorAll('details').forEach(function (d) { d.open = true; });
+      window.print();
+    };
+
+    function exportAttendees() {
+      if (!lastData) { setMsg('Choose an event first.', true); return; }
+      if (typeof XLSX === 'undefined') { setMsg('The Excel library did not load. Check your connection and try again.', true); return; }
+      const head = ['Block', 'Name', 'Position', 'Status', 'Time in', 'Time out', 'Late / Early', 'Elapsed', 'Excuse reason'];
+      const line = function (r) {
+        const elapsed = elapsedText(r);
+        return [r.block, r.name, r.position || '',
+                r.present ? 'Present' : (r.excused ? 'Excused' : 'Absent'),
+                r.present ? (r.timeIn || '') : '', r.present ? (r.timeOut || '') : '',
+                r.present ? lateInfo(r).text : '', elapsed === '--' ? '' : elapsed,
+                r.excused ? r.reason : ''];
+      };
+      const everyone = [];
+      lastData.blocks.forEach(function (g) { g.rows.forEach(function (r) { everyone.push(line(r)); }); });
+      const officers = lastData.officers.map(line);
+
+      const wb = XLSX.utils.book_new();
+      XLSX.utils.book_append_sheet(wb, XLSX.utils.aoa_to_sheet([head].concat(everyone)), 'Everyone');
+      if (officers.length) XLSX.utils.book_append_sheet(wb, XLSX.utils.aoa_to_sheet([head].concat(officers)), 'Officers');
+      const opt = $('event').selectedOptions[0];
+      const title = opt && opt.value ? opt.textContent.replace(/ \(closed\)$/, '') : 'event';
+      XLSX.writeFile(wb, title.replace(/[\\\/:*?"<>|]/g, '-') + ' - attendees.xlsx');
+    }
+    $('exportBtn').onclick = exportAttendees;
     setEditable();
     loadEvents();
   </script>
