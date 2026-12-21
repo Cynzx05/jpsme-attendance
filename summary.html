@@ -74,6 +74,9 @@
       .charts { display: block; }
       .chartbox { page-break-inside: avoid; margin-bottom: 10px; }
     }
+    details.grp { background: #fff; border: 1px solid var(--line); border-radius: 14px; margin-bottom: 12px; overflow: hidden; }
+    details.grp > summary { cursor: pointer; padding: 12px 16px; font-weight: 800; font-size: 15px; display: flex; justify-content: space-between; gap: 10px; }
+    details.grp > summary .count { font-weight: 700; color: var(--muted); font-size: 13px; }    
   </style>
 </head>
 <body>
@@ -432,6 +435,63 @@
     const MARK = { P: '\u2713', L: 'L', E: 'E', A: '\u2717' };
     const WORD = { P: 'Present', L: 'Late', E: 'Excused', A: 'Absent' };
 
+    // ---------- summary tab: one table per block, and one for the officers ----------
+    const groupState = {};      // per table: { sort, dir, open }
+
+    function naturalCompare(a, b) { return a.localeCompare(b, undefined, { numeric: true, sensitivity: 'base' }); }
+
+    // The tables to show: OFFICERS first, then every block (officers are also in their own block)
+    function groupRows(idx) {
+      const q = norm(view.q);
+      const all = studentRows(idx).filter(function (r) {
+        return !q || norm(r.s.name + ' ' + r.s.block).indexOf(q) !== -1;
+      });
+      const groups = [];
+      const officers = all.filter(function (r) { return r.s.officer; });
+
+      if (view.who === 'OFFICERS') {
+        const rows = officers.filter(function (r) { return !view.block || r.s.block === view.block; });
+        if (rows.length) groups.push({ title: 'OFFICERS', rows: rows, officerGroup: true });
+        return groups;
+      }
+      if (view.who === 'ALL' && !view.block && officers.length) {
+        groups.push({ title: 'OFFICERS', rows: officers, officerGroup: true });
+      }
+      const byBlock = {};
+      all.forEach(function (r) {
+        if (view.who === 'MEMBERS' && r.s.officer) return;
+        (byBlock[r.s.block] = byBlock[r.s.block] || []).push(r);
+      });
+      Object.keys(byBlock)
+        .filter(function (b) { return !view.block || b === view.block; })
+        .sort(naturalCompare)
+        .forEach(function (b) { groups.push({ title: b, rows: byBlock[b], officerGroup: false }); });
+      return groups;
+    }
+
+    function sortGroup(rows, st) {
+      const dir = st.dir === 'desc' ? -1 : 1;
+      return rows.slice().sort(function (x, y) {
+        let d = 0;
+        if (st.sort === 'name') d = x.s.name.localeCompare(y.s.name);
+        else if (st.sort === 'block') d = naturalCompare(x.s.block, y.s.block) || x.s.name.localeCompare(y.s.name);
+        else if (st.sort === 'rate') d = (x.rate === null ? -1 : x.rate) - (y.rate === null ? -1 : y.rate);
+        else d = x[st.sort] - y[st.sort];
+        return d * dir;
+      });
+    }
+
+    function clickGroupSort(st, key) {
+      if (st.sort === key) st.dir = st.dir === 'asc' ? 'desc' : 'asc';
+      else { st.sort = key; st.dir = (key === 'a' || key === 'l') ? 'desc' : 'asc'; }
+    }
+
+    function groupRate(rows) {
+      let att = 0, abs = 0;
+      rows.forEach(function (r) { att += r.p + r.l; abs += r.a; });
+      return att + abs > 0 ? att / (att + abs) : null;
+    }
+
     function renderSummary() {
       const idx = activeIdx();
       const wrap = $('sumWrap');
@@ -442,73 +502,121 @@
         wrap.textContent = 'No events in this term. Change the academic year or semester above, or tick more events.';
         return;
       }
-      const rows = filteredRows(idx);
-      const flagged = rows.filter(function (r) { return view.limit > 0 && r.a >= view.limit; }).length;
-      $('sumCount').textContent = rows.length + ' student(s), ' + idx.length + ' event(s)' +
-        (view.limit > 0 ? ', ' + flagged + ' with ' + view.limit + ' or more absences' : '');
 
-      const table = document.createElement('table');
-      const hr = document.createElement('tr');
-      const th = function (label, key, cls) {
-        const h = document.createElement('th');
-        h.className = cls || '';
-        h.textContent = label + (key && view.sort === key ? (view.dir === 'asc' ? ' \u25B2' : ' \u25BC') : '');
-        if (key) { h.className += ' sortable'; h.onclick = function () { clickSort(key); }; }
-        hr.appendChild(h);
-      };
-      th('#', null, 'num');
-      th('Name', 'name');
-      th('Block', 'block');
-      idx.forEach(function (i) {
-        const ev = DATA.events[i];
-        const h = document.createElement('th');
-        h.className = 'ev';
-        h.title = ev.title + (ev.date ? ' (' + ev.date + ')' : '');
-        const d = document.createElement('div');
-        d.className = 'vt';
-        d.textContent = ev.title;
-        h.appendChild(d);
-        hr.appendChild(h);
+      const groups = groupRows(idx);
+      if (groups.length === 0) {
+        $('sumCount').textContent = '';
+        wrap.textContent = 'Nobody matches these filters.';
+        return;
+      }
+
+      // Count every student once, even though officers are in two tables
+      const seen = {};
+      let flaggedAll = 0;
+      groups.forEach(function (g) {
+        g.rows.forEach(function (r) {
+          const key = r.s.name + '|' + r.s.block;
+          if (seen[key]) return;
+          seen[key] = true;
+          if (view.limit > 0 && r.a >= view.limit) flaggedAll++;
+        });
       });
-      th('On time', 'p');
-      th('Late', 'l');
-      th('Excused', 'e');
-      th('Absent', 'a');
-      th('Rate', 'rate');
-      const thead = document.createElement('thead');
-      thead.appendChild(hr);
-      table.appendChild(thead);
+      $('sumCount').textContent = Object.keys(seen).length + ' student(s), ' + idx.length + ' event(s)' +
+        (view.limit > 0 ? ', ' + flaggedAll + ' with ' + view.limit + ' or more absences' : '');
 
-      const body = document.createElement('tbody');
-      rows.forEach(function (r, n) {
-        const tr = document.createElement('tr');
-        if (view.limit > 0 && r.a >= view.limit) tr.className = 'flag';
-        const td = function (text, cls) {
-          const c = document.createElement('td');
-          if (cls) c.className = cls;
-          c.textContent = text;
-          tr.appendChild(c);
-          return c;
+      groups.forEach(function (g) {
+        const st = groupState[g.title] || (groupState[g.title] = { sort: 'name', dir: 'asc', open: true });
+        const flagged = g.rows.filter(function (r) { return view.limit > 0 && r.a >= view.limit; }).length;
+
+        const d = document.createElement('details');
+        d.className = 'grp';
+        d.open = st.open !== false;
+        d.addEventListener('toggle', function () { st.open = d.open; });
+
+        const s = document.createElement('summary');
+        const t = document.createElement('span');
+        t.textContent = g.title;
+        const c = document.createElement('span');
+        c.className = 'count';
+        c.textContent = g.rows.length + ' student(s), rate ' + pct(groupRate(g.rows)) +
+                        (flagged ? ', ' + flagged + ' flagged' : '');
+        s.appendChild(t);
+        s.appendChild(c);
+        d.appendChild(s);
+
+        const box = document.createElement('div');
+        box.className = 'tablewrap';
+        d.appendChild(box);
+
+        const draw = function () {
+          const table = document.createElement('table');
+          const hr = document.createElement('tr');
+          const th = function (label, key, cls) {
+            const h = document.createElement('th');
+            h.className = cls || '';
+            h.textContent = label + (key && st.sort === key ? (st.dir === 'asc' ? ' \u25B2' : ' \u25BC') : '');
+            if (key) { h.className += ' sortable'; h.onclick = function () { clickGroupSort(st, key); draw(); }; }
+            hr.appendChild(h);
+          };
+          th('#', null, 'num');
+          th('Name', 'name');
+          if (g.officerGroup) th('Block', 'block');
+          idx.forEach(function (i) {
+            const ev = DATA.events[i];
+            const h = document.createElement('th');
+            h.className = 'ev';
+            h.title = ev.title + (ev.date ? ' (' + ev.date + ')' : '');
+            const v = document.createElement('div');
+            v.className = 'vt';
+            v.textContent = ev.title;
+            h.appendChild(v);
+            hr.appendChild(h);
+          });
+          th('On time', 'p');
+          th('Late', 'l');
+          th('Excused', 'e');
+          th('Absent', 'a');
+          th('Rate', 'rate');
+          const thead = document.createElement('thead');
+          thead.appendChild(hr);
+          table.appendChild(thead);
+
+          const body = document.createElement('tbody');
+          sortGroup(g.rows, st).forEach(function (r, n) {
+            const tr = document.createElement('tr');
+            if (view.limit > 0 && r.a >= view.limit) tr.className = 'flag';
+            const td = function (text, cls) {
+              const cell = document.createElement('td');
+              if (cls) cell.className = cls;
+              cell.textContent = text;
+              tr.appendChild(cell);
+              return cell;
+            };
+            td(String(n + 1), 'num');
+            const nameCell = td(r.s.name);
+            if (r.s.officer && r.s.position) {
+              const pos = document.createElement('span');
+              pos.className = 'pos';
+              pos.textContent = r.s.position;
+              nameCell.appendChild(pos);
+            }
+            if (g.officerGroup) td(r.s.block);
+            r.cells.forEach(function (m) { td(MARK[m], 'mark m-' + m); });
+            td(String(r.p), 'n');
+            td(String(r.l), 'n');
+            td(String(r.e), 'n');
+            td(String(r.a), 'n na');
+            td(pct(r.rate), 'n');
+            body.appendChild(tr);
+          });
+          table.appendChild(body);
+          box.innerHTML = '';
+          box.appendChild(table);
         };
-        td(String(n + 1), 'num');
-        const nameCell = td(r.s.name);
-        if (r.s.officer && r.s.position) {
-          const pos = document.createElement('span');
-          pos.className = 'pos';
-          pos.textContent = r.s.position;
-          nameCell.appendChild(pos);
-        }
-        td(r.s.block);
-        r.cells.forEach(function (c) { td(MARK[c], 'mark m-' + c); });
-        td(String(r.p), 'n');
-        td(String(r.l), 'n');
-        td(String(r.e), 'n');
-        td(String(r.a), 'n na');
-        td(pct(r.rate), 'n');
-        body.appendChild(tr);
+
+        draw();
+        wrap.appendChild(d);
       });
-      table.appendChild(body);
-      wrap.appendChild(table);
     }
 
     // ---------- export to Excel ----------
@@ -518,7 +626,9 @@
       const idx = activeIdx();
       if (idx.length === 0) { setMsg('There are no events to export in this term.', true); return; }
 
-      const rows = filteredRows(idx);
+      const rows = filteredRows(idx).sort(function (x, y) {
+        return naturalCompare(x.s.block, y.s.block) || x.s.name.localeCompare(y.s.name);
+      });
       const head = ['Name', 'Block', 'Position'].concat(idx.map(function (i) {
         const ev = DATA.events[i];
         return ev.title + (ev.date ? ' (' + ev.date + ')' : '');
@@ -745,7 +855,10 @@
     $('limit').oninput = function () { view.limit = Math.max(0, parseInt($('limit').value, 10) || 0); renderMain(); };
     $('reload').onclick = function () { load(); };
     $('exportBtn').onclick = exportExcel;
-    $('printBtn').onclick = function () { window.print(); };
+    $('printBtn').onclick = function () {
+      document.querySelectorAll('details.grp').forEach(function (d) { d.open = true; });
+      window.print();
+    };
     $('evAll').onclick = function () { setAllEvents(true); };
     $('evNone').onclick = function () { setAllEvents(false); };
 
