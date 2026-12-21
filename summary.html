@@ -679,4 +679,860 @@
         const thead = document.createElement('thead');
         const hr = document.createElement('tr');
         hr.appendChild(headCell('#', null, 'num'));
-        hr.appendChild(headCell('Name
+        hr.appendChild(headCell('Name', 'name'));
+        if (isOfficerGroup) hr.appendChild(headCell('Block', 'block'));
+        hr.appendChild(headCell('Status', null));
+        hr.appendChild(headCell('Time in', 'timeIn'));
+        hr.appendChild(headCell('Time out', null));
+        hr.appendChild(headCell('Late / Early', null));
+        if (showElapsed) hr.appendChild(headCell('Elapsed', null));
+        if (isAdmin) hr.appendChild(headCell('Action', null));
+        thead.appendChild(hr);
+        table.appendChild(thead);
+
+        const body = document.createElement('tbody');
+        if (rows.length === 0) {
+          const tr = document.createElement('tr');
+          const td = document.createElement('td');
+          td.colSpan = hr.children.length;
+          td.textContent = 'Nobody to show with this filter.';
+          tr.appendChild(td);
+          body.appendChild(tr);
+        }
+
+        rows.forEach(function (r, i) {
+          const state = r.present ? 'present' : (r.excused ? 'excused' : 'absent');
+          const tr = document.createElement('tr');
+          if (state !== 'present') tr.className = 'absentrow';
+          const add = function (text, cls) {
+            const td = document.createElement('td');
+            if (cls) td.className = cls;
+            td.textContent = text;
+            tr.appendChild(td);
+            return td;
+          };
+          add(String(i + 1), 'num');
+
+          const nameCell = add(r.name);
+          if (r.officer && r.position) {
+            const pos = document.createElement('span');
+            pos.className = 'pos';
+            pos.textContent = r.position;
+            nameCell.appendChild(pos);
+          }
+          if (isOfficerGroup) add(r.block);
+
+          const statusCell = add(state === 'present' ? 'Present' : (state === 'excused' ? 'Excused' : 'Absent'),
+                                 state === 'present' ? 'here' : (state === 'excused' ? 'exc' : 'gone'));
+          if (state === 'excused' && r.reason) {
+            const why = document.createElement('span');
+            why.className = 'reason';
+            why.textContent = r.reason;
+            statusCell.appendChild(why);
+          }
+
+          add(r.present ? (r.timeIn || '--') : '--');
+          add(r.present ? (r.timeOut || '--') : '--');
+          const late = lateInfo(r);
+          add(late.text, late.cls);
+          if (showElapsed) add(elapsedText(r));
+
+          if (isAdmin) {
+            const td = document.createElement('td');
+            if (state !== 'present') {
+              const b = document.createElement('button');
+              b.type = 'button';
+              b.className = 'mini';
+              b.textContent = state === 'excused' ? 'Remove excuse' : 'Excuse';
+              b.onclick = function () { changeExcuse(r, state === 'excused'); };
+              td.appendChild(b);
+            }
+            tr.appendChild(td);
+          }
+          body.appendChild(tr);
+        });
+
+        table.appendChild(body);
+        wrap.innerHTML = '';
+        wrap.appendChild(table);
+      }
+
+      redraws.push(draw);
+      draw();
+      return d;
+    }
+
+    function updateAttSummary() {
+      if (!lastData) return;
+      let text = lastData.present + ' present, ' + (lastData.excused ? lastData.excused + ' excused, ' : '') +
+                 lastData.absent + ' absent (' +
+                 (lastData.present + lastData.excused + lastData.absent) + ' registered students).';
+      const start = startMinutes();
+      if (start !== null) {
+        let late = 0;
+        lastData.blocks.forEach(function (g) {
+          g.rows.forEach(function (r) {
+            const t = r.present ? toMinutes(r.timeIn) : null;
+            if (t !== null && t > start + graceMinutes()) late++;
+          });
+        });
+        text += ' ' + late + ' came late.';
+      }
+      $('attSummary').textContent = text;
+    }
+
+    function renderAtt(data) {
+      lastData = data;
+      redraws.length = 0;
+      const groups = $('groups');
+      groups.innerHTML = '';
+      updateAttSummary();
+      if (data.officers.length > 0) groups.appendChild(makeGroup('OFFICERS', data.officers, true));
+      data.blocks.forEach(function (g) { groups.appendChild(makeGroup(g.block, g.rows, false)); });
+    }
+
+    function startChanged() {
+      $('customWrap').classList.toggle('hidden', $('grace').value !== 'custom');
+      try { localStorage.setItem('jpsme_elapsed', $('showElapsed').checked ? '1' : '0'); } catch (e) { /* ignore */ }
+      updateAttSummary();
+      redraws.forEach(function (f) { f(); });
+    }
+
+    function settingsChanged() {
+      startChanged();
+      if (!isAdmin || !$('event').value) return;
+      settingsBusy = true;
+      settingsEvent = $('event').value;
+      clearTimeout(saveTimer);
+      saveTimer = setTimeout(saveSettings, 700);
+    }
+
+    async function saveSettings() {
+      const eventName = settingsEvent;
+      const start = $('start').value;
+      const grace = graceMinutes();
+      if (!eventName) { settingsBusy = false; return; }
+      try {
+        const data = await api({ action: 'saveSettings', event: eventName, start: start, grace: grace });
+        if (data.authError) { backToSignIn(); return; }
+        setAttMsg(data.ok ? 'Event settings saved.' : data.message, !data.ok);
+        if (data.ok) {
+          DATA = null;                        // late counts in Summary and Statistics depend on these
+          setTimeout(function () { if ($('attMsg').textContent === 'Event settings saved.') setAttMsg(''); }, 2500);
+        }
+      } catch (e) {
+        setAttMsg('Could not save the event settings. Check your connection.', true);
+      } finally {
+        settingsBusy = false;
+      }
+    }
+
+    $('start').oninput = settingsChanged;
+    $('start').onchange = settingsChanged;
+    $('grace').onchange = settingsChanged;
+    $('customGrace').oninput = settingsChanged;
+    $('showElapsed').onchange = startChanged;
+    $('clearStart').onclick = function () { $('start').value = ''; settingsChanged(); };
+
+    $('event').onchange = function () {
+      rememberEvent($('event').value);
+      updateHash();
+      loadAttendees();
+    };
+    $('event').addEventListener('change', function () {
+      if (settingsBusy) { clearTimeout(saveTimer); saveSettings(); }
+    });
+    $('refresh').onclick = function () { setAttMsg('Loading events...'); loadEvents(); };
+
+    // Stay in sync with changes made on the scanner page or on another device
+    async function pollSettings() {
+      const eventName = $('event').value;
+      if (tab !== 'att' || !eventName || document.hidden || settingsBusy || !lastData) return;
+      const a = document.activeElement;
+      if (a && ['start', 'grace', 'customGrace'].indexOf(a.id) !== -1) return;
+      try {
+        const data = await api({ action: 'getSettings', event: eventName });
+        if (data.authError) { backToSignIn(); return; }
+        if (!data.ok || eventName !== $('event').value || settingsBusy) return;
+        const s = data.settings || {};
+        if ((s.start || '') !== $('start').value || (s.grace || 0) !== graceMinutes()) {
+          applySettings(s);
+          startChanged();
+        }
+      } catch (e) { /* the next check will try again */ }
+    }
+    setInterval(pollSettings, 20000);
+    document.addEventListener('visibilitychange', function () { if (!document.hidden) pollSettings(); });
+
+    // The same filter in every list, print, export to Excel
+    $('allFilter').onchange = function () {
+      const v = $('allFilter').value;
+      if (!v || !lastData) return;
+      Object.keys(attGroup).forEach(function (k) { attGroup[k].status = v; });
+      renderAtt(lastData);
+    };
+
+    $('attPrint').onclick = function () {
+      const opt = $('event').selectedOptions[0];
+      $('attPrintTitle').textContent = (opt && opt.value ? opt.textContent.replace(/ \(closed\)$/, '') : '') + ' - ' + $('attSummary').textContent;
+      document.querySelectorAll('#viewAtt details').forEach(function (d) { d.open = true; });
+      window.print();
+    };
+
+    function exportAttendees() {
+      if (!lastData) { setAttMsg('Choose an event first.', true); return; }
+      if (typeof XLSX === 'undefined') { setAttMsg('The Excel library did not load. Check your connection and try again.', true); return; }
+      const head = ['Block', 'Name', 'Position', 'Status', 'Time in', 'Time out', 'Late / Early', 'Elapsed', 'Excuse reason'];
+      const line = function (r) {
+        const elapsed = elapsedText(r);
+        return [r.block, r.name, r.position || '',
+                r.present ? 'Present' : (r.excused ? 'Excused' : 'Absent'),
+                r.present ? (r.timeIn || '') : '', r.present ? (r.timeOut || '') : '',
+                r.present ? lateInfo(r).text : '', elapsed === '--' ? '' : elapsed,
+                r.excused ? r.reason : ''];
+      };
+      const everyone = [];
+      lastData.blocks.forEach(function (g) { g.rows.forEach(function (r) { everyone.push(line(r)); }); });
+      const officers = lastData.officers.map(line);
+
+      const wb = XLSX.utils.book_new();
+      XLSX.utils.book_append_sheet(wb, XLSX.utils.aoa_to_sheet([head].concat(everyone)), 'Everyone');
+      if (officers.length) XLSX.utils.book_append_sheet(wb, XLSX.utils.aoa_to_sheet([head].concat(officers)), 'Officers');
+      const opt = $('event').selectedOptions[0];
+      const title = opt && opt.value ? opt.textContent.replace(/ \(closed\)$/, '') : 'event';
+      XLSX.writeFile(wb, title.replace(/[\\\/:*?"<>|]/g, '-') + ' - attendees.xlsx');
+    }
+    $('attExport').onclick = exportAttendees;
+
+    // =====================================================================
+    // SUMMARY AND STATISTICS TABS
+    // =====================================================================
+    let DATA = null;
+    let analyticsLoading = false;
+    let started = false;
+    let charts = [];
+    let excluded = [];
+    try { excluded = JSON.parse(localStorage.getItem('jpsme_excluded_events') || '[]') || []; } catch (e) { excluded = []; }
+    const view = { ay: '', sem: '', who: 'ALL', block: '', q: '', limit: 3 };
+    const sumGroup = {};         // per table in the Summary tab: { sort, dir, open }
+
+    // ----- terms (academic year and semester) -----
+    function pad(n) { return (n < 10 ? '0' : '') + n; }
+
+    function termOf(dateIso) {
+      if (!dateIso) return { ay: 'nodate', sem: '' };
+      const y = parseInt(dateIso.substring(0, 4), 10);
+      const m = parseInt(dateIso.substring(5, 7), 10);
+      const startYear = m >= AY_START_MONTH ? y : y - 1;
+      const sem = SEM1.indexOf(m) !== -1 ? '1' : (SEM2.indexOf(m) !== -1 ? '2' : 'S');
+      return { ay: startYear + '-' + (startYear + 1), sem: sem };
+    }
+
+    function ayLabel(ay) { return ay === 'nodate' ? 'No date' : 'AY ' + ay; }
+    function semLabel(s) { return s === '1' ? '1st semester' : (s === '2' ? '2nd semester' : (s === 'S' ? 'Summer' : 'whole year')); }
+    function termLabel() { return (view.ay ? ayLabel(view.ay) : 'All time') + (view.sem ? ' - ' + semLabel(view.sem) : ''); }
+
+    function termIdx() {
+      const out = [];
+      DATA.events.forEach(function (ev, i) {
+        const t = termOf(ev.date);
+        if (view.ay && t.ay !== view.ay) return;
+        if (view.sem && t.sem !== view.sem) return;
+        out.push(i);
+      });
+      return out;
+    }
+
+    function activeIdx() {
+      return termIdx().filter(function (i) { return excluded.indexOf(DATA.events[i].name) === -1; });
+    }
+
+    // ----- loading -----
+    async function loadAnalytics(fresh) {
+      analyticsLoading = true;
+      setMsg('Loading the attendance of all events... this can take a few seconds.');
+      try {
+        const data = await api({ action: 'analytics', fresh: !!fresh }, 120000);
+        if (data.authError) { backToSignIn(); return; }
+        if (!data.ok) { setMsg(data.message, true); return; }
+        DATA = data;
+        setMsg(DATA.events.length ? '' : 'No events with attendance yet.');
+        setupFilters();
+        renderMain();
+      } catch (e) {
+        setMsg('Could not load the data (' + (e && e.name === 'AbortError' ? 'it took too long' : 'check your connection') +
+               '). Press Reload data to try again.', true);
+      } finally {
+        analyticsLoading = false;
+      }
+    }
+
+    function setupFilters() {
+      const ays = [];
+      DATA.events.forEach(function (ev) {
+        const a = termOf(ev.date).ay;
+        if (ays.indexOf(a) === -1) ays.push(a);
+      });
+      const dated = ays.filter(function (a) { return a !== 'nodate'; }).sort().reverse();
+      if (ays.indexOf('nodate') !== -1) dated.push('nodate');
+
+      const sel = $('ay');
+      sel.innerHTML = '';
+      const all = document.createElement('option');
+      all.value = '';
+      all.textContent = 'All time';
+      sel.appendChild(all);
+      dated.forEach(function (a) {
+        const o = document.createElement('option');
+        o.value = a;
+        o.textContent = ayLabel(a);
+        sel.appendChild(o);
+      });
+
+      if (!started) {                                  // first time: start with the current academic year
+        const now = new Date();
+        const cur = termOf(now.getFullYear() + '-' + pad(now.getMonth() + 1) + '-01').ay;
+        view.ay = dated.indexOf(cur) !== -1 ? cur : '';
+        started = true;
+      }
+      sel.value = dated.indexOf(view.ay) !== -1 ? view.ay : '';
+      view.ay = sel.value;
+      $('sem').value = view.sem;
+
+      const blocks = [];
+      DATA.students.forEach(function (s) { if (blocks.indexOf(s.block) === -1) blocks.push(s.block); });
+      blocks.sort(naturalCompare);
+      const bs = $('block');
+      bs.innerHTML = '<option value="">All blocks</option>';
+      blocks.forEach(function (b) {
+        const o = document.createElement('option');
+        o.value = b;
+        o.textContent = b;
+        bs.appendChild(o);
+      });
+      bs.value = blocks.indexOf(view.block) !== -1 ? view.block : '';
+      view.block = bs.value;
+    }
+
+    function saveExcluded() {
+      try { localStorage.setItem('jpsme_excluded_events', JSON.stringify(excluded)); } catch (e) { /* ignore */ }
+    }
+
+    function renderEventList() {
+      const idx = termIdx();
+      const list = $('evList');
+      list.innerHTML = '';
+      idx.forEach(function (i) {
+        const ev = DATA.events[i];
+        const lab = document.createElement('label');
+        const cb = document.createElement('input');
+        cb.type = 'checkbox';
+        cb.checked = excluded.indexOf(ev.name) === -1;
+        cb.onchange = function () {
+          const at = excluded.indexOf(ev.name);
+          if (cb.checked && at !== -1) excluded.splice(at, 1);
+          if (!cb.checked && at === -1) excluded.push(ev.name);
+          saveExcluded();
+          renderMain();
+        };
+        lab.appendChild(cb);
+        lab.appendChild(document.createTextNode(' ' + ev.title + ' '));
+        const small = document.createElement('small');
+        small.textContent = (ev.date ? ev.date : 'no date') + (ev.archived ? ' - archived' : '');
+        lab.appendChild(small);
+        list.appendChild(lab);
+      });
+      $('eventSummary').textContent = 'Events counted: ' + activeIdx().length + ' of ' + idx.length +
+        ' in this term (untick the ones that do not count, for example tests)';
+    }
+
+    function setAllEvents(on) {
+      termIdx().forEach(function (i) {
+        const name = DATA.events[i].name;
+        const at = excluded.indexOf(name);
+        if (on && at !== -1) excluded.splice(at, 1);
+        if (!on && at === -1) excluded.push(name);
+      });
+      saveExcluded();
+      renderMain();
+    }
+
+    // ----- numbers -----
+    function norm(text) { return String(text || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase(); }
+    function pct(x) { return x === null ? '-' : (Math.round(x * 1000) / 10) + '%'; }
+    function pct1(x) { return x === null ? null : Math.round(x * 1000) / 10; }
+    function naturalCompare(a, b) { return a.localeCompare(b, undefined, { numeric: true, sensitivity: 'base' }); }
+
+    function inScope(s) {
+      return view.who === 'ALL' || (view.who === 'OFFICERS' ? s.officer : !s.officer);
+    }
+
+    function studentRows(idx) {
+      return DATA.students.map(function (s) {
+        let p = 0, l = 0, e = 0, a = 0;
+        const cells = idx.map(function (i) {
+          const c = s.marks.charAt(i);
+          if (c === 'P') p++; else if (c === 'L') l++; else if (c === 'E') e++; else a++;
+          return c;
+        });
+        const required = idx.length - e;
+        return { s: s, p: p, l: l, e: e, a: a, cells: cells, rate: required > 0 ? (p + l) / required : null };
+      });
+    }
+
+    // One entry per counted event, for the chosen population
+    function eventStats(idx) {
+      return idx.map(function (i) {
+        let p = 0, l = 0, e = 0, a = 0;
+        DATA.students.forEach(function (s) {
+          if (!inScope(s)) return;
+          const c = s.marks.charAt(i);
+          if (c === 'P') p++; else if (c === 'L') l++; else if (c === 'E') e++; else a++;
+        });
+        const required = p + l + a;
+        return { ev: DATA.events[i], p: p, l: l, e: e, a: a, rate: required > 0 ? (p + l) / required : null };
+      });
+    }
+
+    // ----- Summary tab: one table per block, and one for the officers -----
+    function groupRows(idx) {
+      const q = norm(view.q);
+      const all = studentRows(idx).filter(function (r) {
+        return !q || norm(r.s.name + ' ' + r.s.block).indexOf(q) !== -1;
+      });
+      const groups = [];
+      const officers = all.filter(function (r) { return r.s.officer; });
+
+      if (view.who === 'OFFICERS') {
+        const rows = officers.filter(function (r) { return !view.block || r.s.block === view.block; });
+        if (rows.length) groups.push({ title: 'OFFICERS', rows: rows, officerGroup: true });
+        return groups;
+      }
+      if (view.who === 'ALL' && !view.block && officers.length) {
+        groups.push({ title: 'OFFICERS', rows: officers, officerGroup: true });
+      }
+      const byBlock = {};
+      all.forEach(function (r) {
+        if (view.who === 'MEMBERS' && r.s.officer) return;
+        (byBlock[r.s.block] = byBlock[r.s.block] || []).push(r);
+      });
+      Object.keys(byBlock)
+        .filter(function (b) { return !view.block || b === view.block; })
+        .sort(naturalCompare)
+        .forEach(function (b) { groups.push({ title: b, rows: byBlock[b], officerGroup: false }); });
+      return groups;
+    }
+
+    function sortGroup(rows, st) {
+      const dir = st.dir === 'desc' ? -1 : 1;
+      return rows.slice().sort(function (x, y) {
+        let d = 0;
+        if (st.sort === 'name') d = x.s.name.localeCompare(y.s.name);
+        else if (st.sort === 'block') d = naturalCompare(x.s.block, y.s.block) || x.s.name.localeCompare(y.s.name);
+        else if (st.sort === 'rate') d = (x.rate === null ? -1 : x.rate) - (y.rate === null ? -1 : y.rate);
+        else d = x[st.sort] - y[st.sort];
+        return d * dir;
+      });
+    }
+
+    function clickGroupSort(st, key) {
+      if (st.sort === key) st.dir = st.dir === 'asc' ? 'desc' : 'asc';
+      else { st.sort = key; st.dir = (key === 'a' || key === 'l') ? 'desc' : 'asc'; }
+    }
+
+    function groupRate(rows) {
+      let att = 0, abs = 0;
+      rows.forEach(function (r) { att += r.p + r.l; abs += r.a; });
+      return att + abs > 0 ? att / (att + abs) : null;
+    }
+
+    const MARK = { P: '\u2713', L: 'L', E: 'E', A: '\u2717' };
+    const WORD = { P: 'Present', L: 'Late', E: 'Excused', A: 'Absent' };
+
+    function renderSummary() {
+      const idx = activeIdx();
+      const wrap = $('sumWrap');
+      wrap.innerHTML = '';
+      $('printTitle').textContent = 'Attendance summary - ' + termLabel();
+      if (idx.length === 0) {
+        $('sumCount').textContent = '';
+        wrap.textContent = 'No events in this term. Change the academic year or semester above, or tick more events.';
+        return;
+      }
+
+      const groups = groupRows(idx);
+      if (groups.length === 0) {
+        $('sumCount').textContent = '';
+        wrap.textContent = 'Nobody matches these filters.';
+        return;
+      }
+
+      const seen = {};
+      let flaggedAll = 0;
+      groups.forEach(function (g) {
+        g.rows.forEach(function (r) {
+          const key = r.s.name + '|' + r.s.block;
+          if (seen[key]) return;
+          seen[key] = true;
+          if (view.limit > 0 && r.a >= view.limit) flaggedAll++;
+        });
+      });
+      $('sumCount').textContent = Object.keys(seen).length + ' student(s), ' + idx.length + ' event(s)' +
+        (view.limit > 0 ? ', ' + flaggedAll + ' with ' + view.limit + ' or more absences' : '');
+
+      groups.forEach(function (g) {
+        const st = sumGroup[g.title] || (sumGroup[g.title] = { sort: 'name', dir: 'asc', open: true });
+        const flagged = g.rows.filter(function (r) { return view.limit > 0 && r.a >= view.limit; }).length;
+
+        const d = document.createElement('details');
+        d.className = 'grp';
+        d.open = st.open !== false;
+        d.addEventListener('toggle', function () { st.open = d.open; });
+
+        const s = document.createElement('summary');
+        const t = document.createElement('span');
+        t.textContent = g.title;
+        const c = document.createElement('span');
+        c.className = 'count';
+        c.textContent = g.rows.length + ' student(s), rate ' + pct(groupRate(g.rows)) + (flagged ? ', ' + flagged + ' flagged' : '');
+        s.appendChild(t);
+        s.appendChild(c);
+        d.appendChild(s);
+
+        const box = document.createElement('div');
+        box.className = 'tablewrap';
+        d.appendChild(box);
+
+        const draw = function () {
+          const table = document.createElement('table');
+          const hr = document.createElement('tr');
+          const th = function (label, key, cls) {
+            const h = document.createElement('th');
+            h.className = cls || '';
+            h.textContent = label + (key && st.sort === key ? (st.dir === 'asc' ? ' \u25B2' : ' \u25BC') : '');
+            if (key) { h.className += ' sortable'; h.onclick = function () { clickGroupSort(st, key); draw(); }; }
+            hr.appendChild(h);
+          };
+          th('#', null, 'num');
+          th('Name', 'name');
+          if (g.officerGroup) th('Block', 'block');
+          idx.forEach(function (i) {
+            const ev = DATA.events[i];
+            const h = document.createElement('th');
+            h.className = 'ev';
+            h.title = ev.title + (ev.date ? ' (' + ev.date + ')' : '');
+            const v = document.createElement('div');
+            v.className = 'vt';
+            v.textContent = ev.title;
+            h.appendChild(v);
+            hr.appendChild(h);
+          });
+          th('On time', 'p');
+          th('Late', 'l');
+          th('Excused', 'e');
+          th('Absent', 'a');
+          th('Rate', 'rate');
+          const thead = document.createElement('thead');
+          thead.appendChild(hr);
+          table.appendChild(thead);
+
+          const body = document.createElement('tbody');
+          sortGroup(g.rows, st).forEach(function (r, n) {
+            const tr = document.createElement('tr');
+            if (view.limit > 0 && r.a >= view.limit) tr.className = 'flag';
+            const td = function (text, cls) {
+              const cell = document.createElement('td');
+              if (cls) cell.className = cls;
+              cell.textContent = text;
+              tr.appendChild(cell);
+              return cell;
+            };
+            td(String(n + 1), 'num');
+            const nameCell = td(r.s.name);
+            if (r.s.officer && r.s.position) {
+              const pos = document.createElement('span');
+              pos.className = 'pos';
+              pos.textContent = r.s.position;
+              nameCell.appendChild(pos);
+            }
+            if (g.officerGroup) td(r.s.block);
+            r.cells.forEach(function (m) { td(MARK[m], 'mark m-' + m); });
+            td(String(r.p), 'n');
+            td(String(r.l), 'n');
+            td(String(r.e), 'n');
+            td(String(r.a), 'n na');
+            td(pct(r.rate), 'n');
+            body.appendChild(tr);
+          });
+          table.appendChild(body);
+          box.innerHTML = '';
+          box.appendChild(table);
+        };
+
+        draw();
+        wrap.appendChild(d);
+      });
+    }
+
+    // Students for the Excel export (all that match the filters)
+    function filteredRows(idx) {
+      const q = norm(view.q);
+      return studentRows(idx).filter(function (r) {
+        if (view.who === 'OFFICERS' && !r.s.officer) return false;
+        if (view.who === 'MEMBERS' && r.s.officer) return false;
+        if (view.block && r.s.block !== view.block) return false;
+        if (q && norm(r.s.name + ' ' + r.s.block).indexOf(q) === -1) return false;
+        return true;
+      });
+    }
+
+    function exportExcel() {
+      if (!DATA) return;
+      if (typeof XLSX === 'undefined') { setMsg('The Excel library did not load. Check your connection and try again.', true); return; }
+      const idx = activeIdx();
+      if (idx.length === 0) { setMsg('There are no events to export in this term.', true); return; }
+
+      const rows = filteredRows(idx).sort(function (x, y) {
+        return naturalCompare(x.s.block, y.s.block) || x.s.name.localeCompare(y.s.name);
+      });
+      const head = ['Name', 'Block', 'Position'].concat(idx.map(function (i) {
+        const ev = DATA.events[i];
+        return ev.title + (ev.date ? ' (' + ev.date + ')' : '');
+      })).concat(['On time', 'Late', 'Excused', 'Absent', 'Attendance rate']);
+      const body = rows.map(function (r) {
+        return [r.s.name, r.s.block, r.s.position || ''].concat(r.cells.map(function (c) { return WORD[c]; }))
+          .concat([r.p, r.l, r.e, r.a, r.rate === null ? '' : pct(r.rate)]);
+      });
+
+      const evHead = ['Event', 'Date', 'On time', 'Late', 'Excused', 'Absent', 'Attendance rate'];
+      const evBody = eventStats(idx).map(function (x) {
+        return [x.ev.title, x.ev.date || '', x.p, x.l, x.e, x.a, x.rate === null ? '' : pct(x.rate)];
+      });
+
+      const wb = XLSX.utils.book_new();
+      XLSX.utils.book_append_sheet(wb, XLSX.utils.aoa_to_sheet([head].concat(body)), 'Summary');
+      XLSX.utils.book_append_sheet(wb, XLSX.utils.aoa_to_sheet([evHead].concat(evBody)), 'Events');
+      XLSX.writeFile(wb, ('JPSME Attendance Summary - ' + termLabel()).replace(/[\\\/:*?"<>|]/g, '-') + '.xlsx');
+    }
+
+    // ----- Statistics tab -----
+    const COLORS = { P: '#2e9e48', L: '#d9a400', E: '#2f6fd0', A: '#c62828', main: '#701b2b' };
+
+    function kpi(label, value, note) {
+      const d = document.createElement('div');
+      d.className = 'kpi';
+      const s = document.createElement('span');
+      s.textContent = label;
+      const b = document.createElement('b');
+      b.textContent = value;
+      d.appendChild(s);
+      d.appendChild(b);
+      if (note) {
+        const small = document.createElement('small');
+        small.textContent = note;
+        d.appendChild(small);
+      }
+      $('kpis').appendChild(d);
+    }
+
+    function drawChart(id, config) { charts.push(new Chart($(id), config)); }
+    function shortTitle(t) { return t.length > 22 ? t.substring(0, 21) + '\u2026' : t; }
+
+    function renderStats() {
+      charts.forEach(function (c) { c.destroy(); });
+      charts = [];
+      const idx = activeIdx();
+      $('statsEmpty').classList.toggle('hidden', idx.length > 0);
+      $('statsBody').classList.toggle('hidden', idx.length === 0);
+      if (idx.length === 0) return;
+      if (typeof Chart === 'undefined') { setMsg('The chart library did not load. Check your connection and reload.', true); return; }
+
+      const rows = studentRows(idx).filter(function (r) { return inScope(r.s); });
+      const evs = eventStats(idx);
+      const popLabel = view.who === 'OFFICERS' ? 'officers only' : (view.who === 'MEMBERS' ? 'members only' : 'whole population');
+      $('printTitle2').textContent = 'Attendance statistics - ' + termLabel() + ' - ' + popLabel;
+      $('cardWho').classList.toggle('hidden', view.who !== 'ALL');
+
+      let tp = 0, tl = 0, te = 0, ta = 0;
+      rows.forEach(function (r) { tp += r.p; tl += r.l; te += r.e; ta += r.a; });
+      const attended = tp + tl;
+      const overall = attended + ta > 0 ? attended / (attended + ta) : null;
+      const lateShare = attended > 0 ? tl / attended : null;
+      const perfect = rows.filter(function (r) { return r.a === 0 && (r.p + r.l) > 0; });
+      const flagged = rows.filter(function (r) { return view.limit > 0 && r.a >= view.limit; });
+      const rated = evs.filter(function (e) { return e.rate !== null; });
+      rated.sort(function (a, b) { return b.rate - a.rate; });
+
+      $('kpis').innerHTML = '';
+      kpi('Events counted', String(idx.length), termLabel());
+      kpi('Students counted', String(rows.length), popLabel);
+      kpi('Average attendance rate', pct(overall), 'on time + late, excused not counted');
+      kpi('Late share', pct(lateShare), 'of those who attended');
+      kpi('Perfect attendance', String(perfect.length), 'students who never missed');
+      kpi('Needs attention', String(flagged.length), view.limit > 0 ? view.limit + ' or more absences' : 'set a limit in the Summary tab');
+      if (rated.length) {
+        kpi('Best attended event', pct(rated[0].rate), rated[0].ev.title);
+        kpi('Least attended event', pct(rated[rated.length - 1].rate), rated[rated.length - 1].ev.title);
+      }
+
+      const labels = evs.map(function (e) { return shortTitle(e.ev.title); });
+      const scaleY = { min: 0, max: 100, ticks: { callback: function (v) { return v + '%'; } } };
+      const base = { responsive: true, maintainAspectRatio: false };
+
+      drawChart('chRate', {
+        type: 'line',
+        data: {
+          labels: labels,
+          datasets: [
+            { label: 'Attendance rate (%)', data: evs.map(function (e) { return pct1(e.rate); }),
+              borderColor: COLORS.main, backgroundColor: COLORS.main + '33', fill: true, tension: 0.25 },
+            { label: 'Late (% of those who came)', data: evs.map(function (e) { return (e.p + e.l) ? pct1(e.l / (e.p + e.l)) : null; }),
+              borderColor: COLORS.L, backgroundColor: COLORS.L + '33', tension: 0.25 }
+          ]
+        },
+        options: Object.assign({}, base, { scales: { y: scaleY } })
+      });
+
+      drawChart('chStack', {
+        type: 'bar',
+        data: {
+          labels: labels,
+          datasets: [
+            { label: 'On time', data: evs.map(function (e) { return e.p; }), backgroundColor: COLORS.P },
+            { label: 'Late', data: evs.map(function (e) { return e.l; }), backgroundColor: COLORS.L },
+            { label: 'Excused', data: evs.map(function (e) { return e.e; }), backgroundColor: COLORS.E },
+            { label: 'Absent', data: evs.map(function (e) { return e.a; }), backgroundColor: COLORS.A }
+          ]
+        },
+        options: Object.assign({}, base, { scales: { x: { stacked: true }, y: { stacked: true } } })
+      });
+
+      drawChart('chDonut', {
+        type: 'doughnut',
+        data: {
+          labels: ['On time', 'Late', 'Excused', 'Absent'],
+          datasets: [{ data: [tp, tl, te, ta], backgroundColor: [COLORS.P, COLORS.L, COLORS.E, COLORS.A] }]
+        },
+        options: base
+      });
+
+      const byBlock = {};
+      rows.forEach(function (r) {
+        const b = byBlock[r.s.block] || (byBlock[r.s.block] = { att: 0, abs: 0 });
+        b.att += r.p + r.l;
+        b.abs += r.a;
+      });
+      const blockNames = Object.keys(byBlock).sort(naturalCompare);
+      drawChart('chBlock', {
+        type: 'bar',
+        data: {
+          labels: blockNames,
+          datasets: [{ label: 'Attendance rate (%)',
+            data: blockNames.map(function (b) { const x = byBlock[b]; return x.att + x.abs ? pct1(x.att / (x.att + x.abs)) : null; }),
+            backgroundColor: COLORS.main }]
+        },
+        options: Object.assign({}, base, { scales: { y: scaleY } })
+      });
+
+      if (view.who === 'ALL') {
+        const grp = { Officers: { att: 0, abs: 0 }, Members: { att: 0, abs: 0 } };
+        rows.forEach(function (r) {
+          const g = r.s.officer ? grp.Officers : grp.Members;
+          g.att += r.p + r.l;
+          g.abs += r.a;
+        });
+        drawChart('chWho', {
+          type: 'bar',
+          data: {
+            labels: ['Officers', 'Members'],
+            datasets: [{ label: 'Attendance rate (%)',
+              data: ['Officers', 'Members'].map(function (k) { const x = grp[k]; return x.att + x.abs ? pct1(x.att / (x.att + x.abs)) : null; }),
+              backgroundColor: [COLORS.main, '#8b2639aa'] }]
+          },
+          options: Object.assign({}, base, { scales: { y: scaleY } })
+        });
+      }
+
+      const worst = rows.filter(function (r) { return r.a > 0; })
+        .sort(function (x, y) { return y.a - x.a || x.s.name.localeCompare(y.s.name); }).slice(0, 10);
+      const wrap = $('attention');
+      wrap.innerHTML = '';
+      if (worst.length === 0) {
+        wrap.textContent = 'Nobody was absent.';
+      } else {
+        const t = document.createElement('table');
+        t.innerHTML = '<thead><tr><th>Name</th><th>Block</th><th>Absent</th><th>Late</th><th>Rate</th></tr></thead>';
+        const b = document.createElement('tbody');
+        worst.forEach(function (r) {
+          const tr = document.createElement('tr');
+          [r.s.name, r.s.block, String(r.a), String(r.l), pct(r.rate)].forEach(function (text) {
+            const c = document.createElement('td');
+            c.textContent = text;
+            tr.appendChild(c);
+          });
+          b.appendChild(tr);
+        });
+        t.appendChild(b);
+        wrap.appendChild(t);
+      }
+
+      const names = perfect.map(function (r) { return r.s.name; }).sort();
+      $('perfect').textContent = names.length === 0
+        ? 'Nobody attended every event in this term.'
+        : names.length + ' student(s): ' + names.slice(0, 30).join('; ') + (names.length > 30 ? '; and ' + (names.length - 30) + ' more' : '');
+    }
+
+    // =====================================================================
+    // TABS AND START
+    // =====================================================================
+    function renderMain() {
+      if (!DATA) return;
+      renderEventList();
+      if (tab === 'summary') renderSummary(); else if (tab === 'stats') renderStats();
+    }
+
+    function showTab(name) {
+      tab = name;
+      $('tabAtt').classList.toggle('on', name === 'att');
+      $('tabSummary').classList.toggle('on', name === 'summary');
+      $('tabStats').classList.toggle('on', name === 'stats');
+      $('viewAtt').classList.toggle('hidden', name !== 'att');
+      $('filters').classList.toggle('hidden', name === 'att');
+      $('viewSummary').classList.toggle('hidden', name !== 'summary');
+      $('viewStats').classList.toggle('hidden', name !== 'stats');
+      $('exportBtn').classList.toggle('hidden', name !== 'summary');
+      updateHash();
+      if (name === 'att') {
+        if ($('event').value && !lastData) loadAttendees();
+      } else if (!DATA) {
+        if (!analyticsLoading) loadAnalytics(false);
+      } else {
+        renderMain();
+      }
+    }
+
+    $('tabAtt').onclick = function () { showTab('att'); };
+    $('tabSummary').onclick = function () { showTab('summary'); };
+    $('tabStats').onclick = function () { showTab('stats'); };
+    $('ay').onchange = function () { view.ay = $('ay').value; renderMain(); };
+    $('sem').onchange = function () { view.sem = $('sem').value; renderMain(); };
+    $('who').onchange = function () { view.who = $('who').value; $('whoStats').value = view.who; renderMain(); };
+    $('whoStats').onchange = function () { view.who = $('whoStats').value; $('who').value = view.who; renderMain(); };
+    $('block').onchange = function () { view.block = $('block').value; renderSummary(); };
+    $('q').oninput = function () { view.q = $('q').value; renderSummary(); };
+    $('limit').oninput = function () { view.limit = Math.max(0, parseInt($('limit').value, 10) || 0); renderMain(); };
+    $('reload').onclick = function () { loadAnalytics(true); };
+    $('exportBtn').onclick = exportExcel;
+    $('printBtn').onclick = function () {
+      document.querySelectorAll('details.grp').forEach(function (d) { d.open = true; });
+      window.print();
+    };
+    $('evAll').onclick = function () { setAllEvents(true); };
+    $('evNone').onclick = function () { setAllEvents(false); };
+
+    setEditable();
+    showTab(tab);
+    loadEvents();
+  </script>
+</body>
+</html>
