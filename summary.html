@@ -275,6 +275,10 @@
               <option value="MEMBERS">Members only</option>
             </select>
           </div>
+          <div>
+            <label class="lbl" for="blockStats">Block</label>
+            <select id="blockStats"><option value="">All blocks</option></select>
+          </div>
         </div>
       </div>
       <div class="card hidden" id="statsEmpty">No events in this term. Change the academic year or semester above, or tick more events.</div>
@@ -284,7 +288,7 @@
         <div class="charts">
           <div class="card"><h2>Who came to each event</h2><div class="chartbox"><canvas id="chStack"></canvas></div></div>
           <div class="card"><h2>All attendance records</h2><div class="chartbox"><canvas id="chDonut"></canvas></div></div>
-          <div class="card"><h2>Attendance rate by block</h2><div class="chartbox"><canvas id="chBlock"></canvas></div></div>
+          <div class="card" id="cardBlock"><h2>Attendance rate by block</h2><div class="chartbox"><canvas id="chBlock"></canvas></div></div>
           <div class="card" id="cardWho"><h2>Officers and members</h2><div class="chartbox"><canvas id="chWho"></canvas></div></div>
         </div>
         <div class="card"><h2>Needs attention (most absences)</h2><div class="tablewrap" id="attention"></div></div>
