@@ -253,10 +253,12 @@
           </div>
         </div>
         <div class="legend">
+        <div class="links" style="padding:0 0 8px;"><a id="grpOpen">Open all tables</a><a id="grpClose">Close all tables</a></div>
           <span class="m-P">&#10003;</span> on time &nbsp; <span class="m-L"><b>L</b></span> late &nbsp;
           <span class="m-E"><b>E</b></span> excused &nbsp; <span class="m-A">&#10007;</span> absent &nbsp;|&nbsp;
           Rate = (on time + late) / (events - excused) &nbsp;|&nbsp; <span id="sumCount"></span>
         </div>
+        <div class="links" style="padding:0 0 8px;"><a id="grpOpen">Open all tables</a><a id="grpClose">Close all tables</a></div>
       </div>
       <div id="sumWrap"></div>
     </section>
@@ -622,7 +624,7 @@
       const nAbsent = allRows.length - nPresent - nExcused;
 
       const d = document.createElement('details');
-      d.open = st.open !== false;
+      d.open = st.open === true;
       d.addEventListener('toggle', function () { st.open = d.open; });
 
       const s = document.createElement('summary');
@@ -1182,7 +1184,7 @@
         (view.limit > 0 ? ', ' + flaggedAll + ' with ' + view.limit + ' or more absences' : '');
 
       groups.forEach(function (g) {
-        const st = sumGroup[g.title] || (sumGroup[g.title] = { sort: 'name', dir: 'asc', open: true });
+        const st = sumGroup[g.title] || (sumGroup[g.title] = { sort: 'name', dir: 'asc', open: false });
         const flagged = g.rows.filter(function (r) { return view.limit > 0 && r.a >= view.limit; }).length;
 
         const d = document.createElement('details');
@@ -1525,11 +1527,16 @@
     $('reload').onclick = function () { loadAnalytics(true); };
     $('exportBtn').onclick = exportExcel;
     $('printBtn').onclick = function () {
-      document.querySelectorAll('details.grp').forEach(function (d) { d.open = true; });
+      const all = Array.prototype.slice.call(document.querySelectorAll('details.grp'));
+      const was = all.map(function (d) { return d.open; });
+      all.forEach(function (d) { d.open = true; });
       window.print();
+      all.forEach(function (d, i) { d.open = was[i]; });
     };
     $('evAll').onclick = function () { setAllEvents(true); };
     $('evNone').onclick = function () { setAllEvents(false); };
+    if ($('grpOpen')) $('grpOpen').onclick = function () { document.querySelectorAll('details.grp').forEach(function (d) { d.open = true; }); };
+    if ($('grpClose')) $('grpClose').onclick = function () { document.querySelectorAll('details.grp').forEach(function (d) { d.open = false; }); };
 
     setEditable();
     showTab(tab);
