@@ -94,8 +94,9 @@
     #viewSummary th, #viewStats th { background: #f7f7f7; font-size: 11px; text-transform: uppercase; color: #514b4e; vertical-align: bottom; }
     #viewSummary th.sortable { cursor: pointer; user-select: none; }
     #viewSummary th.sortable:hover { color: var(--wine); }
-    th.ev, td.mark { text-align: center; padding: 6px 3px; }
-    .vt { writing-mode: vertical-rl; transform: rotate(180deg); max-height: 160px; overflow: hidden; text-overflow: ellipsis; margin: 0 auto; font-size: 11px; }
+    td.mark { text-align: center; padding: 6px 3px; }
+    #viewSummary th.ev { height: 120px; width: 30px; min-width: 30px; padding: 0; position: relative; vertical-align: bottom; text-align: left; }
+    .vt { position: absolute; left: 50%; bottom: 6px; width: 140px; transform-origin: 0 100%; transform: rotate(-45deg); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; text-align: left; font-size: 11px; line-height: 1.2; }
     td.mark { font-weight: 800; }
     .m-P { color: #1b7f3b; } .m-L { color: #b8860b; } .m-E { color: #1d4a91; } .m-A { color: #c62828; }
     #viewSummary td.num, #viewSummary th.num { color: var(--muted); width: 36px; }
