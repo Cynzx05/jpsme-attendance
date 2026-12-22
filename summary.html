@@ -1009,16 +1009,18 @@
       const blocks = [];
       DATA.students.forEach(function (s) { if (blocks.indexOf(s.block) === -1) blocks.push(s.block); });
       blocks.sort(naturalCompare);
-      const bs = $('block');
-      bs.innerHTML = '<option value="">All blocks</option>';
-      blocks.forEach(function (b) {
-        const o = document.createElement('option');
-        o.value = b;
-        o.textContent = b;
-        bs.appendChild(o);
+      ['block', 'blockStats'].forEach(function (id) {
+        const bs = $(id);
+        bs.innerHTML = '<option value="">All blocks</option>';
+        blocks.forEach(function (b) {
+          const o = document.createElement('option');
+          o.value = b;
+          o.textContent = b;
+          bs.appendChild(o);
+        });
+        bs.value = blocks.indexOf(view.block) !== -1 ? view.block : '';
       });
-      bs.value = blocks.indexOf(view.block) !== -1 ? view.block : '';
-      view.block = bs.value;
+      view.block = blocks.indexOf(view.block) !== -1 ? view.block : '';
     }
 
     function saveExcluded() {
@@ -1071,9 +1073,9 @@
     function naturalCompare(a, b) { return a.localeCompare(b, undefined, { numeric: true, sensitivity: 'base' }); }
 
     function inScope(s) {
+      if (view.block && s.block !== view.block) return false;
       return view.who === 'ALL' || (view.who === 'OFFICERS' ? s.officer : !s.officer);
     }
-
     function studentRows(idx) {
       return DATA.students.map(function (s) {
         let p = 0, l = 0, e = 0, a = 0;
@@ -1356,9 +1358,11 @@
 
       const rows = studentRows(idx).filter(function (r) { return inScope(r.s); });
       const evs = eventStats(idx);
-      const popLabel = view.who === 'OFFICERS' ? 'officers only' : (view.who === 'MEMBERS' ? 'members only' : 'whole population');
+      const popLabel = (view.who === 'OFFICERS' ? 'officers only' : (view.who === 'MEMBERS' ? 'members only' : 'whole population')) +
+                       (view.block ? ' - ' + view.block : '');
       $('printTitle2').textContent = 'Attendance statistics - ' + termLabel() + ' - ' + popLabel;
       $('cardWho').classList.toggle('hidden', view.who !== 'ALL');
+      $('cardBlock').classList.toggle('hidden', !!view.block);     // comparing blocks makes no sense when one block is chosen 
 
       let tp = 0, tl = 0, te = 0, ta = 0;
       rows.forEach(function (r) { tp += r.p; tl += r.l; te += r.e; ta += r.a; });
@@ -1525,7 +1529,8 @@
     $('sem').onchange = function () { view.sem = $('sem').value; renderMain(); };
     $('who').onchange = function () { view.who = $('who').value; $('whoStats').value = view.who; renderMain(); };
     $('whoStats').onchange = function () { view.who = $('whoStats').value; $('who').value = view.who; renderMain(); };
-    $('block').onchange = function () { view.block = $('block').value; renderSummary(); };
+    $('block').onchange = function () { view.block = $('block').value; $('blockStats').value = view.block; renderMain(); };
+    $('blockStats').onchange = function () { view.block = $('blockStats').value; $('block').value = view.block; renderMain(); };
     $('q').oninput = function () { view.q = $('q').value; renderSummary(); };
     $('limit').oninput = function () { view.limit = Math.max(0, parseInt($('limit').value, 10) || 0); renderMain(); };
     $('reload').onclick = function () { loadAnalytics(true); };
